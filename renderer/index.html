@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' https: data:; media-src https: http: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>MusicBox Cross</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="theme-dark">
+  <div class="skin-bg" id="skinBg"></div>
+  <div class="app">
+    <!-- 标题栏 -->
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="drag-region" data-tauri-drag-region></div>
+      <div class="brand" data-tauri-drag-region>
+        <span class="logo" data-tauri-drag-region><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+        <span class="brand-name" data-tauri-drag-region>MusicBox Cross</span>
+        <span class="brand-ver" id="version" data-tauri-drag-region>·</span>
+      </div>
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="searchInput" type="search" placeholder="搜索歌曲 / 歌单 / 专辑 / 歌手" spellcheck="false" />
+        <kbd>⏎</kbd>
+        <!-- 输入时给出歌单提示，点一下直接进歌单详情 -->
+        <div class="search-suggest" id="searchSuggest"></div>
+      </div>
+      <div class="titlebar-right">
+        <button class="icon-btn" id="accountBtn" title="登录网易云">
+          <span class="avatar" id="accountAvatar"></span>
+          <span class="account-name" id="accountName">未登录</span>
+        </button>
+        <button class="icon-btn" id="settingsBtn" title="设置">
+          <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button class="icon-btn win-btn" id="minBtn" title="最小化"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button class="icon-btn win-btn" id="maxBtn" title="最大化"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+        <button class="icon-btn win-btn danger" id="closeBtn" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </header>
+
+    <div class="body">
+      <!-- 左侧导航 -->
+      <nav class="rail">
+        <button class="rail-item active" data-view="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span>搜索</span>
+        </button>
+        <button class="rail-item" data-view="charts">
+          <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span>排行榜</span>
+        </button>
+        <button class="rail-item" data-view="discover">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z"/></svg>
+          <span>推荐歌单</span>
+        </button>
+        <button class="rail-item" data-view="hot-albums">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M21 12h-6M12 21v-6M3 12h6"/></svg>
+          <span>热门专辑</span>
+        </button>
+        <button class="rail-item" data-view="playlists">
+          <svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h8"/><circle cx="19" cy="17" r="2.5"/><path d="M21.5 17V8l-3 1"/></svg>
+          <span>我的歌单</span>
+        </button>
+        <button class="rail-item" data-view="favorites">
+          <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.2A4 4 0 0 1 12 8a4 4 0 0 1 7 2.8C19 15.6 12 20 12 20Z"/></svg>
+          <span>收藏歌曲</span>
+        </button>
+        <div class="rail-spacer"></div>
+        <button class="rail-item" data-view="import">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <span>导入</span>
+        </button>
+      </nav>
+
+      <!-- 主内容 -->
+      <main class="content">
+        <section class="view active" id="view-search">
+          <div class="view-head">
+            <h2 id="searchTitle">搜索</h2>
+            <span class="hint" id="searchHint"></span>
+            <div class="head-actions" id="collectionActions"></div>
+          </div>
+          <div class="search-tabs" id="searchTabs">
+            <button data-kind="1" class="active">单曲</button>
+            <button data-kind="1000">歌单</button>
+            <button data-kind="10">专辑</button>
+            <button data-kind="100">歌手</button>
+            <button data-kind="1006">歌词</button>
+          </div>
+          <div class="search-hero hidden" id="searchHero">
+            <div class="hero-banner" id="heroBanner"></div>
+            <aside class="hero-daily" id="heroDaily"></aside>
+          </div>
+          <div class="hot-words" id="hotWords"></div>
+          <div class="list" id="searchList"></div>
+        </section>
+
+        <section class="view" id="view-charts">
+          <div class="view-head"><h2>排行榜</h2><span class="hint">双击空白处不刷新，点卡片播放</span></div>
+          <div class="cards" id="chartCards"></div>
+        </section>
+
+        <section class="view" id="view-discover">
+          <div class="view-head">
+            <h2>推荐歌单</h2>
+            <span class="hint" id="discoverHint"></span>
+          </div>
+          <div class="discover-cats" id="discoverCats"></div>
+          <div class="cards discover-grid" id="discoverGrid"></div>
+        </section>
+
+        <section class="view" id="view-hot-albums">
+          <div class="view-head">
+            <h2>热门专辑</h2>
+            <span class="hint" id="hotAlbumHint"></span>
+          </div>
+          <div class="discover-cats" id="hotAlbumCats"></div>
+          <div class="cards" id="hotAlbumGrid"></div>
+        </section>
+
+        <section class="view" id="view-artist">
+          <div class="view-head">
+            <button class="ghost-btn" id="artistBack">← 返回</button>
+            <h2 id="artistName">歌手</h2>
+            <span class="hint" id="artistHint"></span>
+          </div>
+          <div class="artist-scroll">
+            <div class="artist-head" id="artistHead"></div>
+            <h3 class="section-title">热门专辑</h3>
+            <div class="cards" id="artistAlbumGrid"></div>
+            <h3 class="section-title">热门歌曲</h3>
+            <div class="list" id="artistSongs"></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-playlists">
+          <div class="view-head">
+            <h2>我的歌单</h2>
+            <button class="ghost-btn" id="newPlaylistBtn"><svg viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></svg>新建歌单</button>
+          </div>
+          <div class="cards" id="playlistCards"></div>
+        </section>
+
+        <section class="view" id="view-favorites">
+          <div class="view-head"><h2>收藏歌曲</h2><span class="hint" id="favHint"></span></div>
+          <div class="list" id="favList"></div>
+        </section>
+
+        <section class="view" id="view-comments">
+          <div class="view-head">
+            <h2>评论 <span class="hint" id="commentTotal"></span></h2>
+            <div class="segmented" id="commentTabs">
+              <button class="active" data-tab="hot">热门</button>
+              <button data-tab="latest">最新</button>
+            </div>
+          </div>
+          <div class="comments" id="commentList"></div>
+        </section>
+
+        <section class="view" id="view-import">
+          <div class="view-head"><h2>导入歌单</h2><span class="hint">每行一首：歌名 - 歌手</span></div>
+          <textarea id="importText" placeholder="晴天 - 周杰伦&#10;海阔天空 - Beyond&#10;普通朋友 - 陶喆"></textarea>
+          <div class="import-actions">
+            <button class="primary-btn" id="importBtn">解析并搜索</button>
+            <span class="hint" id="importHint"></span>
+          </div>
+          <div class="list" id="importList"></div>
+        </section>
+      </main>
+    </div>
+
+    <!-- 播放条 -->
+    <footer class="player">
+      <div class="np" id="npBlock" title="打开歌词">
+        <div class="np-cover" id="npCover"></div>
+        <div class="np-text">
+          <div class="np-title" id="npTitle">未在播放</div>
+          <div class="np-artist" id="npArtist">—</div>
+        </div>
+        <button class="icon-btn" id="favBtn" title="收藏">
+          <svg viewBox="0 0 24 24" class="heart"><path d="M12 20s-7-4.4-7-9.2A4 4 0 0 1 12 8a4 4 0 0 1 7 2.8C19 15.6 12 20 12 20Z"/></svg>
+        </button>
+      </div>
+
+      <div class="controls">
+        <button class="icon-btn" id="prevBtn" title="上一首"><svg viewBox="0 0 24 24"><path d="M18 6v12L8 12z"/><path d="M6 6v12"/></svg></button>
+        <button class="play-btn" id="playBtn" title="播放 / 暂停">
+          <svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5l11 7-11 7z"/></svg>
+        </button>
+        <button class="icon-btn" id="nextBtn" title="下一首"><svg viewBox="0 0 24 24"><path d="M6 6v12l10-6z"/><path d="M18 6v12"/></svg></button>
+        <button class="icon-btn mode-btn" id="modeBtn" title="播放模式：列表循环">
+          <svg viewBox="0 0 24 24"><g stroke-width="1.9"><path d="M3.4 6.6h17.2M3.4 12h17.2M3.4 17.4h7.2"/></g><path d="M15.3 15.4 21.8 19l-6.5 3.6z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon-btn lyrics-btn" id="lyricsBtn" title="桌面歌词">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h7M7 14h10"/></svg>
+        </button>
+      </div>
+
+      <div class="progress-row">
+        <span class="time" id="curTime">00:00</span>
+        <div class="progress" id="progress"><div class="progress-fill" id="progressFill"></div><div class="progress-knob" id="progressKnob"></div></div>
+        <span class="time" id="durTime">00:00</span>
+        <button class="icon-btn" id="volBtn" title="静音"><svg viewBox="0 0 24 24"><path d="M4 9h3l4-3v12l-4-3H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg></button>
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="1" />
+        <button class="icon-btn queue-btn" id="queueBtn" title="播放列表（⌘L）">
+          <svg viewBox="0 0 24 24"><path d="M4 7h11M4 12h11M4 17h7"/><circle cx="17" cy="18" r="2.2"/><path d="M19.2 18V9.5l2.3-.7"/></svg>
+          <span class="q-badge" id="queueCount">0</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 底部歌词面板：点播放条左侧「封面 + 歌名」弹出，盖住内容区 -->
+  <section class="lyrics-sheet" id="lyricsSheet" aria-hidden="true">
+    <div class="lyrics-panel">
+      <div class="queue-grip"><span></span></div>
+      <!-- 音谱：绝对定位贴面板底部、横贯全宽。放在 layout 之前，
+           同 z-index 时由后面的歌词/封面盖住它（只当背景纹理）。
+           遮罩放在外层 .spectrum-wrap 上：WebKit 里同一元素同时有 mask 和 transition
+           时 transform / opacity 的过渡会被直接跳过（试过，动画不动），拆成两层才正常 -->
+      <div class="spectrum-wrap" id="spectrumWrap"><canvas class="spectrum" id="spectrumCanvas"></canvas></div>
+      <!-- 弹幕：面板顶部横条，在歌词区上方 -->
+      <div class="barrage-wrap" id="barrageWrap"><canvas id="barrageCanvas"></canvas></div>
+      <div class="lyrics-layout">
+        <aside class="lyrics-side">
+          <div class="lyrics-cover" id="lyricsCover"></div>
+          <div class="lyrics-name">
+            <div class="lyrics-title" id="lyricsTitle">未在播放</div>
+            <div class="lyrics-sub" id="lyricsSub"></div>
+          </div>
+        </aside>
+        <div class="lyrics-main">
+          <div class="lyrics-scroll" id="lyricsScroll"><div class="lyrics-lines" id="lyricsLines"></div></div>
+          <!-- 歌词相关操作：竖排贴在歌词右侧，鼠标移入歌词区才浮现 -->
+          <div class="lyric-side-tools" title="调整歌词时差（只影响歌词，不动播放进度）">
+            <button class="ghost-btn tiny" id="lyricBack" title="歌词提前 0.5 秒">−0.5s</button>
+            <b id="lyricOffsetVal">0.0s</b>
+            <button class="ghost-btn tiny" id="lyricFwd" title="歌词延后 0.5 秒">+0.5s</button>
+            <button class="ghost-btn tiny" id="lyricImport" title="导入本地 LRC 歌词">导入</button>
+            <button class="ghost-btn tiny" id="lyricReset" title="恢复网络歌词并清零时差">重置</button>
+            <button class="ghost-btn tiny" id="lyricLocate" title="跳转到当前播放位置">定位</button>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="lyricFile" accept=".lrc,.txt,text/plain" hidden />
+      <!-- 左上角：弹幕 / 音谱 / 评论开关 -->
+      <div class="panel-toggles">
+        <button class="ghost-btn tiny" id="barrageToggle">弹幕 开</button>
+        <button class="ghost-btn tiny" id="spectrumToggle">音谱 开</button>
+        <button class="ghost-btn tiny" id="commentsBtn">评论</button>
+      </div>
+      <!-- 右上角：收起面板 -->
+      <div class="sheet-tools">
+        <button class="icon-btn" id="closeLyrics" title="收起歌词"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右侧播放列表抽屉 -->
+  <section class="queue-sheet" id="queuePanel" aria-hidden="true">
+    <div class="queue-grip"><span></span></div>
+    <div class="queue-head">
+      <span class="queue-title">播放列表 <b id="queueTotal">0</b></span>
+      <div class="queue-actions">
+        <button class="ghost-btn tiny" id="clearQueue">清空</button>
+        <button class="icon-btn small" id="closeQueue" title="收起"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="queue-list" id="queueList"></div>
+  </section>
+
+  <!-- 设置抽屉 -->
+  <!-- 账号菜单挂在 body 上，避免标题栏拖动区抢点击 -->
+        <div class="account-menu" id="accountMenu">
+          <button data-act="home"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>我的主页</span></button>
+          <button data-act="msg"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>我的消息</span><b>3</b></button>
+          <button data-act="level"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="6"/><path d="M8 14l-2 6 6-3 6 3-2-6"/></svg><span>我的等级</span></button>
+          <button data-act="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg><span>个人设置</span></button>
+          <div class="account-sep"></div>
+          <button data-act="logout"><svg viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M7 7a8 8 0 1 0 10 0"/></svg><span>退出</span></button>
+        </div>
+  <div class="drawer" id="settingsDrawer">
+    <div class="drawer-head"><h3>设置</h3><button class="icon-btn" id="closeSettings"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="drawer-body">
+      <div class="row col">
+        <span class="sect">皮肤</span>
+        <div class="skin-grid" id="skinGrid">
+          <button class="skin-card" data-skin="crimson" style="--sk1:#e5484d;--sk2:#7a1f2b;--sk1a:rgba(229,72,77,.60);--sk2a:rgba(122,31,43,.74);--sk-img:url('assets/skins/crimson.jpg')">绯红</button>
+          <button class="skin-card" data-skin="indigo" style="--sk1:#5b7cfa;--sk2:#26356e;--sk1a:rgba(91,124,250,.58);--sk2a:rgba(38,53,110,.74);--sk-img:url('assets/skins/indigo.jpg')">靛蓝</button>
+          <button class="skin-card" data-skin="teal" style="--sk1:#1fb6a6;--sk2:#155e5a;--sk1a:rgba(31,182,166,.56);--sk2a:rgba(21,94,90,.72);--sk-img:url('assets/skins/teal.jpg')">青碧</button>
+          <button class="skin-card" data-skin="dark" style="--sk1:#3a3a42;--sk2:#141417;--sk1a:rgba(58,58,66,.50);--sk2a:rgba(20,20,23,.78);--sk-img:url('assets/skins/dark.jpg')">暗黑</button>
+          <button class="skin-card" data-skin="system" style="--sk1:#9aa0b5;--sk2:#4a4d63;--sk1a:rgba(154,160,181,.46);--sk2a:rgba(74,77,99,.72)">跟随系统</button>
+          <!-- 自定义也是皮肤列表里的一员：单击即上传 / 更换背景图 -->
+          <button class="skin-card" data-skin="custom" id="skinCustomCard" title="单击选择或更换自定义背景图"><span class="skin-txt">自定义</span><span class="skin-clear" id="skinCustomClear" title="清除自定义图"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></button>
+        </div>
+        <input type="file" id="skinImageFile" accept="image/*" hidden />
+      </div>
+      <!-- 主题色：预设色板 + 自定义取色。选色后覆盖皮肤自带的 accent，换皮肤会回到该皮肤的默认色 -->
+      <div class="row col">
+        <span class="sect">主题色</span>
+        <div class="swatches" id="accentPresets">
+          <button data-accent="#e5484d" style="--c1:#e5484d;--c2:#e5484d" title="朱红"></button>
+          <button data-accent="#f97316" style="--c1:#f97316;--c2:#f97316" title="橘"></button>
+          <button data-accent="#f5b53f" style="--c1:#f5b53f;--c2:#f5b53f" title="琥珀"></button>
+          <button data-accent="#22c55e" style="--c1:#22c55e;--c2:#22c55e" title="绿"></button>
+          <button data-accent="#22c1ad" style="--c1:#22c1ad;--c2:#22c1ad" title="青"></button>
+          <button data-accent="#3b9bff" style="--c1:#3b9bff;--c2:#3b9bff" title="蓝"></button>
+          <button data-accent="#6b8cff" style="--c1:#6b8cff;--c2:#6b8cff" title="靛"></button>
+          <button data-accent="#a970ff" style="--c1:#a970ff;--c2:#a970ff" title="紫"></button>
+          <button data-accent="#ff5f9e" style="--c1:#ff5f9e;--c2:#ff5f9e" title="粉"></button>
+          <button class="swatch-rainbow" id="accentPick" title="自定义取色"></button>
+        </div>
+      </div>
+      <div class="row"><span>字体</span>
+        <div class="sel" id="uiFontSelect"></div>
+      </div>
+      <div class="row col">
+        <span class="sect">歌词样式</span>
+        <label class="row"><span>字号</span><input type="range" id="fontSize" min="13" max="22" step="1" value="15" /><b id="fontSizeVal">15</b></label>
+        <label class="row"><span>对齐</span>
+          <div class="segmented" id="alignSelect">
+            <button data-align="left">左对齐</button>
+            <button data-align="center">居中</button>
+            <button data-align="right">右对齐</button>
+          </div>
+        </label>
+      </div>
+      <label class="row"><span>音质</span>
+        <div class="segmented" id="qualitySelect">
+          <button data-br="128000">标准</button>
+          <button data-br="192000">较高</button>
+          <button data-br="320000">极高</button>
+        </div>
+      </label>
+      <label class="row"><span>音谱</span>
+        <div class="segmented" id="spectrumSelect">
+          <button data-spectrum="off">关</button>
+          <button data-spectrum="on">开</button>
+        </div>
+      </label>
+      <label class="row"><span>弹幕</span>
+        <div class="segmented" id="barrageCount">
+          <button data-count="0">关</button>
+          <button data-count="1">单条</button>
+          <button data-count="2">双条</button>
+        </div>
+      </label>
+      <label class="row"><span>弹幕速度</span><input type="range" id="barrageSpeed" min="40" max="200" step="10" value="90" /><b id="barrageSpeedVal">90</b></label>
+      <label class="row"><span>桌面歌词</span>
+        <div class="segmented" id="overlaySelect">
+          <button data-overlay="off">关</button>
+          <button data-overlay="on">开</button>
+        </div>
+      </label>
+      <div class="row col">
+        <span class="sect">桌面歌词样式</span>
+        <div class="row"><span>字体</span>
+          <div class="sel" id="overlayFontSelect"></div>
+        </div>
+        <label class="row"><span>字号</span><input type="range" id="overlaySize" min="20" max="46" step="1" value="30" /><b id="overlaySizeVal">30</b></label>
+        <div class="row"><span>高亮</span>
+          <div class="swatches" id="accentSwatches">
+            <button data-from="#ff2d55" data-to="#ff8a3d" style="--c1:#ff2d55;--c2:#ff8a3d" title="红 → 橙"></button>
+            <button data-from="#ff5f9e" data-to="#a855f7" style="--c1:#ff5f9e;--c2:#a855f7" title="粉 → 紫"></button>
+            <button data-from="#22d3ee" data-to="#3b82f6" style="--c1:#22d3ee;--c2:#3b82f6" title="青 → 蓝"></button>
+            <button data-from="#fbbf24" data-to="#f97316" style="--c1:#fbbf24;--c2:#f97316" title="金 → 橘"></button>
+            <button data-from="#34d399" data-to="#22d3ee" style="--c1:#34d399;--c2:#22d3ee" title="翠 → 青"></button>
+            <button data-from="#a855f7" data-to="#f43f5e" style="--c1:#a855f7;--c2:#f43f5e" title="紫 → 玫"></button>
+            <button data-from="#ff2d55" data-to="#ff2d55" style="--c1:#ff2d55;--c2:#ff2d55" title="纯红"></button>
+            <button data-from="#ffffff" data-to="#ffffff" style="--c1:#ffffff;--c2:#ffffff" title="纯白"></button>
+          </div>
+        </div>
+        <label class="row"><span>自定义</span>
+          <input type="color" id="accentFrom" value="#ff2d55" title="起点色" />
+          <input type="color" id="accentTo" value="#ff8a3d" title="终点色" />
+          <em class="hint">两色相同即纯色</em>
+        </label>
+      </div>
+      <!-- 版本 / 平台 / 账号 / 更新检查合成一块：版本号只出现一次 -->
+      <div class="row col">
+        <span class="sect">关于</span>
+        <div class="kv" id="dataInfo"></div>
+        <div class="ver-row">
+          <button class="ghost-btn tiny" id="checkUpdateBtn">检查更新</button>
+          <button class="ghost-btn tiny" id="changelogBtn">更新日志</button>
+          <em class="ver-cur" id="verCurrent"></em>
+        </div>
+        <div class="ver-note" id="verNote"></div>
+      </div>
+    </div>
+  </div>
+  <div class="drawer-mask" id="drawerMask"></div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- 版本更新 / 更新日志：和登录弹层同一套卡片骨架，但不做 backdrop blur（WebKit 掉帧） -->
+  <div class="update-mask" id="updateMask">
+    <section class="update-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="updTitle">更新日志</h3>
+          <p class="upd-sub" id="updSub"></p>
+        </div>
+        <button class="icon-btn" id="updClose"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="upd-source">
+        <input id="updRepo" placeholder="更新源：owner/repo" spellcheck="false" autocomplete="off" />
+        <button class="ghost-btn tiny" id="updSave">保存</button>
+        <button class="ghost-btn tiny" id="updCheck">检查更新</button>
+      </div>
+      <div class="upd-list" id="updList"></div>
+    </section>
+  </div>
+
+  <script src="lyrics.js"></script>
+  <script src="barrage.js"></script>
+  <script src="tauri-bridge.js"></script>
+  <script src="changelog.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

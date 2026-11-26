@@ -1,0 +1,344 @@
+/* 桌面歌词浮层：全透明窗口，只有文字 */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans", sans-serif;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  padding: 38px 24px 8px;
+  background: transparent;
+  cursor: move;
+}
+
+/* 不要整块背景/背景阴影：只靠文字自身的描边和投影压住背景画面。
+   悬停时窗口保持全透明，可拖动的提示交给光标形状和右上角按钮。 */
+.overlay.dragging { cursor: grabbing; }
+
+/* 锁定后光标要「透传」：窗口整体 ignore_cursor_events，鼠标事件全放给底层；
+   这里再把浮层自己的 cursor:move 撤掉，避免个别系统在穿透边缘仍显示拖拽箭头。 */
+.overlay.locked,
+.overlay.locked * { cursor: default; }
+
+/* 两行整体铺满可用宽度：上行左对齐（刚唱完的那句），下行右对齐（正在唱的那句） */
+.lyric-block {
+  position: relative;
+  display: flex; flex-direction: column; align-items: stretch;
+  width: 100%; gap: 0;
+  font-family: var(--ov-font, inherit);
+  /* 逐字独立阴影：模糊半径 ≤3px，紧贴每个字自己的笔画。
+     半径一旦接近字距（12px 那种），相邻字的影子就会在基线处接成一条连续暗带，
+     看着就是「整排文字的一个背影」而不是每个字各自的影子。 */
+  --char-shadow: 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 1px rgba(0, 0, 0, 0.6),
+    0 2px 3px rgba(0, 0, 0, 0.25);
+  --char-shadow-soft: 0 0 1px rgba(0, 0, 0, 0.38), 0 1px 1px rgba(0, 0, 0, 0.52),
+    0 2px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* 上行 = 正在唱，压得住；下行 = 下一句预告，只降透明度和字重 */
+.line {
+  font-size: var(--size, 30px);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  color: #ffffff;
+  /* 每个字自己的小投影（见 .lyric-block 的 --char-shadow），不是整排的底影 */
+  text-shadow: var(--char-shadow);
+}
+
+/* 空态那行是「歌名 — 歌手」，很长，压成一行省略号，不要折成两行冒充歌词 */
+.placeholder {
+  display: block; color: rgba(255, 255, 255, 0.7); font-weight: 500;
+  font-size: calc(var(--size, 30px) * 0.68);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: var(--char-shadow-soft);
+}
+
+/* 逐字填充：按宽度裁切（不依赖 background-clip:text）。
+   强调色分两层：.w-a 是起始色，.w-b 是结束色并带垂直 mask 渐隐，
+   叠起来就是「字从上到下由 from 渐变到 to」——不是把两色中和成一个中间色。 */
+.word { position: relative; display: inline-block; }
+/* 阴影只由基字这一层承担：高亮层再叠一遍会双重压暗，
+   而且 w-fill 是 overflow:hidden 的裁切框，阴影会在裁切边上露出硬边。 */
+.w-base { color: rgba(255, 255, 255, 0.42); text-shadow: var(--char-shadow); }
+.w-fill {
+  position: absolute; left: 0; top: 0; width: var(--p, 0%);
+  overflow: hidden; white-space: pre;
+  line-height: inherit; letter-spacing: inherit;
+  pointer-events: none;
+}
+.w-a, .w-b {
+  display: inline-block; white-space: pre;
+  line-height: inherit; letter-spacing: inherit;
+}
+.w-a { color: var(--accent, #e5484d); text-shadow: none; }
+.w-b {
+  position: absolute; left: 0; top: 0; display: none;
+  color: var(--accent-2, #e5484d);
+  text-shadow: none;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, #000 100%);
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, #000 100%);
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+}
+.overlay[data-accent='grad'] .w-b { display: inline-block; }
+
+/* 下行与上行同字号，右对齐，只是下一句的预告（无高亮） */
+.next {
+  font-size: var(--size, 30px);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+  text-shadow: var(--char-shadow-soft);
+  line-height: 1.22;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+/* 桌面歌词的对齐是固定的：上行左、下行右。
+   设置里的「歌词对齐」只管主面板的歌词视图（#lyricsLines[data-align]）。 */
+
+/* 开唱前的预备点：浮在第一行歌词的上方（像酷狗那样），
+   绝对定位、不占行 —— 歌词本身仍然是正常的两行。
+   用三个真实圆点（div）而不是「•••」字符：字号可精确控制，放大后不会变成小方块。 */
+.dots {
+  position: absolute;
+  left: 0;
+  top: calc(var(--size, 30px) * -0.42);
+  display: none;
+  align-items: center;
+  gap: calc(var(--size, 30px) * 0.13);
+  pointer-events: none;
+}
+.overlay.prelude .dots { display: flex; }
+.dots i {
+  width: calc(var(--size, 30px) * 0.2);
+  height: calc(var(--size, 30px) * 0.2);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.6);
+  animation: mbDots 1.25s ease-in-out infinite;
+}
+.dots i:nth-child(2) { animation-delay: 0.16s; }
+.dots i:nth-child(3) { animation-delay: 0.32s; }
+/* 倒计时熄灭：淡出并缩一下，留在原位（不重排，避免前两个点跟着挪） */
+.dots i.off {
+  animation: none;
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+@keyframes mbDots {
+  0%, 100% { opacity: 0.35; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+/* 浮层窗口拿不到 :hover（非 key window），解锁时用 opacity:0 隐身；
+   锁定态下 set_ignore_cursor_events=true 系统级吞掉所有鼠标事件，
+   所以锁定后强制全显，不依赖 hover。 */
+.ptools {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 9px;
+  /* 白底页面上 46% 黑撑不起对比，图标会糊成一片灰，加深到 0.62 并加一圈描边 */
+  background: rgba(18, 18, 22, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 0.15s ease;
+}
+
+/* 解锁时：悬浮时显现 */
+.overlay:not(.locked):hover .ptools { opacity: 1; }
+/* 锁定后：隐藏顶部播放控制，只保留右上角解锁入口 */
+.overlay.locked .ptools { opacity: 0; transition: none; pointer-events: none; }
+
+.pt-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+/* 字号按钮：纯文字，比图标按钮窄一点靠内容撑 */
+.pt-btn.pt-txt {
+  width: auto;
+  min-width: 20px;
+  padding: 0 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  font-family: inherit;
+}
+
+.pt-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pt-btn:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.pt-sep { width: 1px; height: 12px; margin: 0 2px; background: rgba(255, 255, 255, 0.22); }
+
+/* 已收藏：实心点亮，无描边 */
+.pt-btn.on { color: var(--accent, #e5484d); }
+.pt-btn.on svg {
+  fill: var(--accent, #e5484d);
+  stroke: none;
+  stroke-width: 0;
+}
+
+.pt-palette-wrap { position: relative; display: flex; }
+
+/* 配色下拉：只放推荐色，自定义颜色还是在设置里 */
+.pt-colors {
+  position: absolute;
+  top: 27px;
+  left: -26px;
+  z-index: 6;
+  display: none;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(18, 18, 22, 0.66);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+
+.pt-colors.open { display: flex; }
+
+.pt-colors button {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: linear-gradient(180deg, var(--c1), var(--c2));
+  cursor: pointer;
+}
+
+.pt-colors button:hover { transform: scale(1.12); }
+
+/* 字体快捷下拉 */
+.pt-font-wrap { position: relative; display: flex; }
+.pt-fonts {
+  position: absolute;
+  top: 27px;
+  left: -18px;
+  z-index: 6;
+  display: none;
+  /* 浮层窗口只有 120px 高，竖排 6 项会被窗口底边裁掉一半 —— 改两列三行才放得下 */
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  min-width: 148px;
+  padding: 5px;
+  border-radius: 9px;
+  background: rgba(18, 18, 22, 0.82);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+.pt-fonts.open { display: grid; }
+.pt-fonts button {
+  padding: 4px 8px;
+  border: 0; border-radius: 6px;
+  background: transparent; color: rgba(255,255,255,0.86);
+  font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap;
+}
+.pt-fonts button:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+.tools {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.overlay:hover .tools { opacity: 1; }
+
+/* 右上角三个操作改成线性图标按钮：深色胶囊 + 细描边，
+   浮层可能叠在白底网页上，白线 + 深底两头都能读 */
+.tools button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 7px;
+  font-family: inherit;
+  color: #fff;
+  background: rgba(18, 18, 22, 0.62);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+/* 笔触统一：同宽、圆头，跟播放控制条那排图标一个手感 */
+.tools svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tools button:hover {
+  background: rgba(18, 18, 22, 0.82);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* 锁定态下本窗口真穿透，所有控件都不可点；「解锁」在独立的 lyrics-unlock 小窗里，
+   位置/尺寸跟上面这排控件的第一颗对齐，视觉上就是同一颗按钮换了个开锁图标 */
+.overlay.locked .tools { display: none; }

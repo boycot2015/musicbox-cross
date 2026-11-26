@@ -1,0 +1,1460 @@
+/* MusicBox Cross — 视觉参考原 macOS 面板：圆角、毛玻璃、强调色 #e5484d */
+:root {
+  --accent: #e5484d;
+  --accent-soft: rgba(229, 72, 77, 0.14);
+  --radius: 14px;
+  --rail-w: 168px;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* 长距离位移用这条：起手更缓、收尾更稳，模块收放不会「弹」回去 */
+  --ease-soft: cubic-bezier(0.4, 0.02, 0.2, 1);
+}
+
+body.theme-dark {
+  --bg: #141417;
+  --bg-elev: rgba(30, 30, 35, 0.72);
+  --bg-solid: #1b1b20;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --line: rgba(255, 255, 255, 0.08);
+  /* 浮在壁纸上的「幽灵按钮」描边：比 --line 亮得多才压得住照片 */
+  --ghost-line: rgba(255, 255, 255, 0.34);
+  --text: #f2f2f4;
+  /* 次级/三级文字在暗底上要够亮：旧值 #9a9aa2 / #6b6b73 只有 ~6.6 / ~3.5 对比度，
+     11~12px 小字配上 antialiased 渲染后核心像素只有 70 出头，读起来发灰。
+     这里按「毛玻璃面板透出亮壁纸」的最坏情况取高值，层级仍是 text > dim > faint。 */
+  --text-dim: #bfbfc8;
+  --text-faint: #a8a8b2;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  --cover-fallback: #2a2a31;
+  /* 封面缺失时的占位图：照网易云「我的歌单」里自建歌单的默认封面量出来的
+     —— #e0e0e0 浅灰底 + 白色双音符，音符占画面 46%×47%、中心 (48, 50.5)。
+     音符由「斜顶梁 + 两根竖干 + 两个圆头」组成，顶梁 11.6 厚、倾角约 9.5°。
+     自带底色，所以明暗主题用同一张；任何走 var(--cover-fallback) 的封面位
+     都自动带上它，不需要每个组件单独处理 */
+  --cover-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23e0e0e0'/%3E%3Cg fill='%23ffffff'%3E%3Cpath d='M38.78 33 L68.89 28 Q70.67 27.7 70.67 29.5 L70.67 37.5 Q70.67 39.3 68.9 39.6 L38.78 44.7 Q37 45 37 43.2 L37 35.1 Q37 33.3 38.78 33 Z'/%3E%3Crect x='37' y='39' width='3' height='28'/%3E%3Crect x='68' y='35.5' width='2.67' height='28.5'/%3E%3Ccircle cx='32.67' cy='66.7' r='7.3'/%3E%3Ccircle cx='63.33' cy='63.8' r='7.3'/%3E%3C/g%3E%3C/svg%3E");
+  /* 用户头像缺图时用小人，不要音符 */
+  --avatar-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23ffffff' fill-opacity='.22'%3E%3Ccircle cx='50' cy='38' r='15'/%3E%3Cpath d='M50 58c-14.4 0-26 8.6-26 19.2V80h52v-2.8C76 66.6 64.4 58 50 58z'/%3E%3C/g%3E%3C/svg%3E");
+  /* 自定义背景图上的一层压暗罩，保证白字可读（不靠模糊） */
+  --skin-veil: rgba(12, 12, 16, 0.58);
+  /* 皮肤自带壁纸用的罩色：壁纸本身已经是压过暗的调子（平均亮度 60 上下），
+     再压 58% 就只剩一片黑、皮肤色全看不出来，所以只压 18% */
+  --skin-veil-soft: rgba(12, 12, 16, 0.18);
+  /* 图上有照片时，面板文字加一层极淡投影，亮处才不糊 */
+  --skin-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+body.theme-light {
+  --bg: #f4f4f6;
+  --bg-elev: rgba(255, 255, 255, 0.78);
+  --bg-solid: #ffffff;
+  --bg-hover: rgba(0, 0, 0, 0.045);
+  --bg-active: rgba(0, 0, 0, 0.07);
+  --line: rgba(0, 0, 0, 0.08);
+  /* 明亮主题下反过来用深色描边，才不会被浅色壁纸吃掉 */
+  --ghost-line: rgba(0, 0, 0, 0.28);
+  --text: #17171a;
+  --text-dim: #6a6a72;
+  --text-faint: #9a9aa2;
+  --shadow: 0 18px 45px rgba(15, 15, 20, 0.14);
+  --cover-fallback: #e6e6ea;
+  --cover-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23e0e0e0'/%3E%3Cg fill='%23ffffff'%3E%3Cpath d='M38.78 33 L68.89 28 Q70.67 27.7 70.67 29.5 L70.67 37.5 Q70.67 39.3 68.9 39.6 L38.78 44.7 Q37 45 37 43.2 L37 35.1 Q37 33.3 38.78 33 Z'/%3E%3Crect x='37' y='39' width='3' height='28'/%3E%3Crect x='68' y='35.5' width='2.67' height='28.5'/%3E%3Ccircle cx='32.67' cy='66.7' r='7.3'/%3E%3Ccircle cx='63.33' cy='63.8' r='7.3'/%3E%3C/g%3E%3C/svg%3E");
+  --avatar-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23000000' fill-opacity='.2'%3E%3Ccircle cx='50' cy='38' r='15'/%3E%3Cpath d='M50 58c-14.4 0-26 8.6-26 19.2V80h52v-2.8C76 66.6 64.4 58 50 58z'/%3E%3C/g%3E%3C/svg%3E");
+  /* 浅色主题下改成提亮罩，深色文字才压得住照片 */
+  --skin-veil: rgba(255, 255, 255, 0.62);
+  --skin-veil-soft: rgba(255, 255, 255, 0.40);
+  --skin-text-shadow: 0 1px 3px rgba(255, 255, 255, 0.65);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    "Segoe UI", "Noto Sans CJK SC", sans-serif);
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+/* 皮肤背景层：预设的氛围渐变打底，壁纸/自定义图叠在上面；不接收点击 */
+.skin-bg {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(120% 100% at 12% 0%, var(--skin-glow-1, transparent), transparent 58%),
+              radial-gradient(120% 120% at 100% 100%, var(--skin-glow-2, transparent), transparent 60%);
+}
+/* 背景图：原图直出，不做高斯模糊（模糊会把照片糊成一片色块）。
+   清晰度和可读性靠一层半透明罩色，不动图片本身。
+   两种来源共用这条路径：皮肤自带壁纸（is-custom=false）、用户上传图（is-custom=true）。 */
+.skin-bg.has-image::before {
+  content: ''; position: absolute; inset: 0;
+  background-image: var(--skin-img, none);
+  background-size: cover; background-position: center;
+  opacity: 0.94;
+}
+.skin-bg.has-image::after {
+  content: ''; position: absolute; inset: 0;
+  background: var(--skin-veil-soft, transparent);
+}
+/* 用户自己的照片明暗不可控，罩得比自带壁纸更狠（0.58 vs 0.30） */
+.skin-bg.has-image.is-custom::after {
+  background: var(--skin-veil, transparent);
+}
+/* 用户上传图铺满整窗时，标题栏和播放条不再铺毛玻璃底：
+   整块面板（含头尾）由图片统一铺满，只留一条细分隔线。
+   自带壁纸是设计过的暗调图，毛玻璃压在上面反而更好看，所以不套这条。 */
+body.has-custom-img .titlebar,
+body.has-custom-img .player {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 图在背后时，次级/三级文字再提亮一档，否则照片亮处会把它们吃掉 */
+body.theme-dark.has-skin-img { --text-dim: #dcdce3; --text-faint: #c8c8d1; }
+body.theme-light.has-skin-img { --text-dim: #4c4c54; --text-faint: #6d6d76; }
+
+/* 文字/线框压在照片上要保住对比度：加一层极淡投影，图本身不模糊 */
+body.has-skin-img .titlebar,
+body.has-skin-img .rail,
+body.has-skin-img .player {
+  text-shadow: var(--skin-text-shadow, none);
+}
+.app { position: relative; z-index: 1; }
+
+body.platform-darwin .titlebar { padding-left: 10px; }
+
+/* 全站图标只有一种画法：描边、不填充、圆头圆角。要区分「开启」状态就换颜色/加粗，
+   不要靠填充——混着实心图标会显得笔触不统一 */
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.play-btn svg { fill: none; stroke: currentColor; stroke-width: 2.4; }
+
+/* 加载中转圈：270° 圆弧自己转，颜色跟随文字（用在哪都协调）。
+   用 SVG 而不是字符 spinner，跟全站线性图标同一套笔触。
+   注意类名不能叫 .spin —— 播放条封面正在播放时用 .np-cover.spin 转唱片，会撞 */
+.loading { display: inline-flex; align-items: center; gap: 6px; }
+.loading-spin { width: 14px; height: 14px; flex: 0 0 auto; stroke-width: 2.2; animation: mb-spin 0.9s linear infinite; }
+@keyframes mb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading-spin { animation-duration: 2.4s; } }
+
+/* 下拉加载公共组件（app.js 的 loadMoreHTML）：转圈 + 文案，整行 flex 居中。
+   曲目 / 推荐歌单 / 评论三个续页哨兵的加载态都用它，居中规则只在这一处。
+   自带 width:100%，所以无论父级是 flex 还是 block + text-align 都能居中。 */
+.load-more {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; font-size: 11.5px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums; letter-spacing: 0.2px;
+}
+
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+/* ---------- 标题栏 ---------- */
+.titlebar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 52px;
+  padding: 0 12px 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-elev);
+  backdrop-filter: blur(24px) saturate(160%);
+  flex: 0 0 auto;
+}
+.drag-region { position: absolute; inset: 0; -webkit-app-region: drag; }
+.titlebar > * { position: relative; -webkit-app-region: no-drag; }
+.titlebar .drag-region { -webkit-app-region: drag; }
+
+.brand { display: flex; align-items: center; gap: 8px; min-width: 132px; }
+.logo {
+  flex: 0 0 auto;
+  display: grid; place-items: center;
+  width: 20px; height: 20px; border-radius: 6px;
+  background: linear-gradient(140deg, var(--accent), #ff8a5c);
+  box-shadow: 0 2px 8px rgba(229, 72, 77, 0.4);
+}
+.logo svg { width: 12px; height: 12px; stroke: #fff; stroke-width: 2.4; }
+.brand-name { font-weight: 650; letter-spacing: 0.2px; }
+.brand-ver { color: var(--text-faint); font-size: 11px; }
+
+.search-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+  border: 1px solid transparent;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.search-wrap:focus-within { border-color: var(--accent); background: transparent; }
+/* 搜索放大镜跟侧栏、标题栏用同一个 SVG，不再用 border 拼（拼出来的圈和柄直径不同、笔触也不齐） */
+.search-icon { width: 14px; height: 14px; stroke-width: 2.2; color: var(--text-faint); flex: 0 0 auto; }
+.search-wrap input { flex: 1; background: none; border: 0; outline: none; color: var(--text); font-size: 13px; font-family: inherit; }
+.search-wrap input::placeholder { color: var(--text-faint); }
+.search-wrap kbd { font-size: 10px; color: var(--text-faint); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; font-family: inherit; }
+
+/* 输入时浮出的歌单提示：贴在搜索框下方，点一条直接进歌单详情 */
+.search-suggest {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 40;
+  display: none; flex-direction: column; max-height: 320px; overflow-y: auto;
+  padding: 6px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg-solid); box-shadow: var(--shadow);
+}
+.search-suggest.open { display: flex; }
+.search-suggest .sg-head {
+  padding: 3px 8px 6px; font-size: 11px; color: var(--text-faint);
+}
+.search-suggest button {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 6px 8px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--text); font-family: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.search-suggest button:hover { background: var(--bg-hover); }
+.search-suggest .sg-cover {
+  width: 28px; height: 28px; flex: 0 0 auto; border-radius: 5px;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+}
+.search-suggest .sg-sub { margin-left: auto; font-size: 10.5px; color: var(--text-faint); }
+.search-suggest .sg-empty { padding: 10px 8px; font-size: 11.5px; color: var(--text-faint); }
+
+.titlebar-right { position: relative; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+
+/* 点头像昵称弹出的账号菜单（样式跟网易云客户端一致：深色浮层 + 线性图标） */
+.account-menu {
+  position: fixed; top: 44px; left: 1200px; z-index: 40;
+  width: 184px; padding: 6px 0;
+  display: none; flex-direction: column;
+  background: rgba(28, 28, 32, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(14px);
+}
+.account-menu.open { display: flex; }
+.account-menu button {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; height: 34px; padding: 0 14px;
+  border: 0; background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font-family: inherit; font-size: 12.5px; text-align: left;
+  cursor: pointer;
+}
+.account-menu button:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.account-menu button svg { width: 15px; height: 15px; flex: 0 0 auto; stroke-width: 1.7; }
+.account-menu button span { flex: 1 1 auto; }
+.account-menu button b {
+  min-width: 16px; height: 16px; line-height: 16px; text-align: center;
+  border-radius: 8px; background: var(--accent); color: #fff;
+  font-size: 10px; font-weight: 600;
+}
+.account-sep { height: 1px; margin: 5px 12px; background: rgba(255, 255, 255, 0.1); }
+
+/* 歌曲行「加入歌单」浮层：点击行内列表按钮弹出，选已有歌单或新建。
+   跟随主题（用 var），不像账号菜单那样写死深色 */
+.add-menu {
+  position: fixed; z-index: 60; width: 236px; max-height: 340px;
+  display: flex; flex-direction: column; padding: 6px;
+  border-radius: 12px; overflow: hidden;
+  background: var(--bg-solid); border: 1px solid var(--line);
+  box-shadow: var(--shadow); backdrop-filter: blur(18px);
+}
+.add-menu-head { flex: 0 0 auto; padding: 5px 8px 4px; font-size: 11px; color: var(--text-faint); }
+.add-menu-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.add-menu button {
+  display: flex; align-items: center; gap: 9px; flex: 0 0 auto;
+  height: 34px; padding: 0 8px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text);
+  font-family: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.add-menu button:hover { background: var(--bg-hover); }
+.add-menu .am-cover {
+  width: 24px; height: 24px; border-radius: 6px; flex: 0 0 auto;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+}
+.add-menu .am-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-menu .am-count { flex: 0 0 auto; font-size: 10.5px; color: var(--text-faint); }
+.add-menu .am-sep { flex: 0 0 auto; height: 1px; margin: 4px 6px; background: var(--line); }
+.add-menu .am-empty { padding: 10px 8px 12px; font-size: 11.5px; color: var(--text-faint); }
+.add-menu .am-new svg { width: 14px; height: 14px; flex: 0 0 auto; stroke-width: 2.2; }
+
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px; height: 30px; min-width: 30px; padding: 0 6px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--text-dim);
+  cursor: pointer; transition: background 0.15s var(--ease), color 0.15s var(--ease);
+  font-family: inherit; font-size: 12px;
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.icon-btn.small { height: 22px; min-width: 22px; }
+.icon-btn.small svg { width: 14px; height: 14px; }
+.icon-btn.danger:hover { background: var(--accent); color: #fff; }
+#accountBtn { padding: 0 10px 0 4px; }
+.avatar {
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--bg-active) var(--avatar-ph) center/cover no-repeat;
+  border: 1px solid var(--line);
+}
+.account-name { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- 主体 ---------- */
+.body { display: flex; flex: 1 1 auto; min-height: 0; }
+
+.rail {
+  width: var(--rail-w); flex: 0 0 auto; display: flex; flex-direction: column;
+  gap: 2px; padding: 12px 10px; border-right: 1px solid var(--line);
+}
+.rail-spacer { flex: 1; }
+.rail-item {
+  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text-dim);
+  font-size: 13px; font-family: inherit; cursor: pointer; text-align: left;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.rail-item:hover { background: var(--bg-hover); color: var(--text); }
+.rail-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rail-item svg { flex: 0 0 auto; }
+
+.content { flex: 1 1 auto; min-width: 0; position: relative; overflow: hidden; }
+
+.view {
+  position: absolute; inset: 0; display: none; flex-direction: column;
+  padding: 18px 20px 8px; overflow: hidden;
+}
+.view.active { display: flex; animation: fade 0.18s var(--ease); }
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.view-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex: 0 0 auto; }
+.view-head h2 { font-size: 19px; font-weight: 650; letter-spacing: -0.2px; }
+.hint { font-size: 12px; color: var(--text-faint); font-weight: 400; }
+.view-head .hint { margin-left: auto; }
+
+/* 歌手页：整页一个滚动容器，专辑网格和歌曲列表都跟着滚 */
+.artist-scroll { flex: 1 1 auto; overflow-y: auto; padding-right: 4px; }
+.artist-scroll .cards,
+.artist-scroll .list { flex: 0 0 auto; overflow: visible; margin: 0; padding: 0; }
+.artist-head {
+  display: flex; align-items: center; gap: 16px;
+  padding: 2px 0 16px; margin-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.artist-head .artist-cover {
+  width: 88px; height: 88px; flex: 0 0 auto; border-radius: 50%;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat; box-shadow: var(--shadow);
+}
+.artist-head h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.4px; margin-bottom: 8px; }
+.artist-head p { font-size: 12px; color: var(--text-dim); line-height: 1.6; max-width: 640px; }
+.section-title { font-size: 14px; font-weight: 600; margin: 10px 0 10px; }
+
+/* 搜索分类：单曲 / 歌单 / 歌词 */
+.search-tabs {
+  /* 默认不显示：有关键词、真正出结果时才由 JS 打开 */
+  display: none; align-items: center; gap: 18px; flex: 0 0 auto;
+  margin-bottom: 8px; border-bottom: 1px solid var(--line);
+}
+.search-tabs button {
+  position: relative; height: 30px; padding: 0 2px;
+  border: 0; background: none; color: var(--text-faint);
+  font-family: inherit; font-size: 12.5px; cursor: pointer;
+}
+.search-tabs button:hover { color: var(--text); }
+.search-tabs button.active { color: var(--accent); font-weight: 600; }
+.search-tabs button.active::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px;
+  height: 2px; border-radius: 2px; background: var(--accent);
+}
+.lyric-snippet { max-width: 560px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 歌词结果的下载按钮要一眼看到，不用悬停才出现 */
+.lyric-hit .row-actions { opacity: 1; }
+
+/* ---------- 搜索空态：banner + 每日推荐 ---------- */
+/* 左右 6:4：左边活动 banner，右边问候语 + 每日推荐(1) + 猜你喜欢(2)，一行三张 */
+.search-hero {
+  display: grid; grid-template-columns: 6fr 4fr; gap: 14px;
+  flex: 0 0 auto; height: 180px; margin: 2px 0 16px;
+}
+.search-hero.hidden { display: none; }
+.search-hero.no-banner { grid-template-columns: 1fr; }
+/* 没拉到 banner 时整行都归推荐卡，别让三张撑成 260px 的大方块 */
+.search-hero.no-banner .hd-grid { grid-template-columns: repeat(3, 150px); }
+
+.hero-banner {
+  position: relative; min-width: 0; border-radius: 14px; overflow: hidden;
+  cursor: pointer; background: var(--cover-fallback); box-shadow: var(--shadow);
+}
+.hero-banner.is-empty { display: none; }
+.hero-slide {
+  position: absolute; inset: 0;
+  background-position: center; background-size: cover;
+  opacity: 0; transition: opacity 0.5s var(--ease);
+}
+.hero-slide.on { opacity: 1; }
+.hero-tag {
+  position: absolute; right: 10px; bottom: 10px; font-size: 10.5px; line-height: 18px;
+  padding: 0 8px; border-radius: 9px; color: #fff;
+  background: rgba(0, 0, 0, 0.42); backdrop-filter: blur(6px);
+  /* 标签文案跟着每张 banner 的数据走，切图时一起淡入淡出 */
+  opacity: 0; transition: opacity 0.5s var(--ease);
+}
+.hero-tag.on { opacity: 1; }
+.hero-tag.empty { display: none; }
+/* titleColor 是接口给的（red / blue），顺手用它给标签上色，不写死成灰胶囊 */
+.hero-tag[data-tone='red'] { background: rgba(224, 43, 69, 0.88); }
+.hero-tag[data-tone='blue'] { background: rgba(48, 116, 232, 0.88); }
+.hero-dots { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 5px; }
+.hero-dot {
+  width: 5px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.5);
+  transition: width 0.25s var(--ease), background 0.25s var(--ease);
+}
+.hero-dot.on { width: 14px; background: #fff; }
+
+.hero-daily { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hd-head {
+  flex: 0 0 auto; font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.15;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hd-grid {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px 8px;
+  /* 单行铺满整块高度：每日推荐卡没有下方标题，封面要一直顶到这一行最底部 */
+  grid-template-rows: 1fr; align-items: stretch;
+}
+.hd-item {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0;
+  /* WebKit 里 <button> 当 grid item 时不太吃 align-self: stretch，
+     显式写高 100%，每日推荐卡（没有下方标题）才能真正顶到底 */
+  align-self: stretch; width: 100%; height: 100%;
+  padding: 0; border: 0; background: none; color: var(--text);
+  font-family: inherit; text-align: left; cursor: pointer; user-select: none;
+}
+.hd-cover {
+  /* 撑满右列剩下的高度（180 的 hero 减去问候语和歌单名），和 banner 上下对齐；
+     不写死 aspect-ratio，否则方块封面下面会空出 40px */
+  flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 8px;
+  position: relative; overflow: hidden;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  transition: transform 0.22s var(--ease);
+}
+.hd-cover::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: inherit;
+  transform: scale(1);
+  transition: transform 0.35s var(--ease);
+}
+.hd-item.peeking .hd-cover::before { transform: scale(1.06); }
+/* 小卡同理：暗色和上浮都跟着信息层一起出现，没有简介就一动不动。
+   阴影保持常亮（0 4px 12px），不做移入加深 */
+.hd-item.peeking .hd-cover,
+.hd-item.hd-daily:hover .hd-cover {
+  transform: translateY(-3px);
+}
+.hd-name {
+  flex: 0 0 auto; font-size: 11px; line-height: 1.3; color: var(--text-dim);
+  overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  transition: color 0.15s var(--ease);
+}
+.hd-item:hover .hd-name { color: var(--text); }
+
+/* 第一张固定是「每日推荐」：日历样式，不依赖任何封面图 */
+/* 日历卡上不要复制背景层，否则那层会盖住日期文字（绝对定位的伪元素在行内文字之上） */
+.hd-daily .hd-cover::before { display: none; }
+.hd-daily .hd-cover {
+  position: relative;
+  display: block; color: #fff;
+  background: linear-gradient(160deg, #ff5f6d 0%, #e02b45 62%, #c81e3a 100%);
+  /* 底图是「今日推荐第一首」的专辑封面，行内还会盖一层顶部暗角；
+     这里必须显式写尺寸，否则上面那条 background 简写会把 center/cover 重置成 auto */
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+}
+/* 左上角：当天日期的小日历图标 + 每日推荐 */
+.hd-daily-badge {
+  position: absolute; top: 7px; left: 7px; right: 7px;
+  display: flex; align-items: center; gap: 4px;
+  font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.hd-cal-ico {
+  flex: 0 0 auto; width: 13px; height: 13px; border-radius: 3px;
+  background: #fff; color: #e02b45;
+  display: grid; place-items: center;
+  font-size: 8px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+/* 底部一行：每日推荐 | 从「第一首」 听起 */
+.hd-daily-cap {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 16px 8px 7px;
+  font-size: 9.5px; line-height: 1.36; font-weight: 500; text-align: left;
+  color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.26) 44%, rgba(0, 0, 0, 0.62) 100%);
+  overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+
+/* ---------- 热搜 ---------- */
+.hot-words { flex: 0 1 auto; overflow-y: auto; padding: 2px 2px 8px; }
+.hot-words.hidden { display: none; }
+.hot-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px 2px; }
+.hot-head h3 { font-size: 14px; font-weight: 650; }
+.hot-head span { font-size: 11.5px; color: var(--text-faint); }
+.hot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(252px, 1fr)); gap: 2px 10px; }
+.hot-word {
+  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--text);
+  font-family: inherit; font-size: 13px; cursor: pointer; text-align: left; min-width: 0;
+  transition: background 0.12s var(--ease);
+}
+.hot-word:hover { background: var(--bg-hover); }
+.hw-rank {
+  width: 16px; flex: 0 0 auto; text-align: center; font-size: 12px;
+  color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.hot-word.top .hw-rank { color: var(--accent); font-weight: 700; }
+.hw-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-tag {
+  flex: 0 0 auto; font-size: 9.5px; line-height: 14px; color: #fff;
+  background: var(--accent); border-radius: 4px; padding: 0 4px;
+}
+.hw-score { flex: 0 0 auto; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+/* ---------- 列表 ---------- */
+.list { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding-right: 4px; margin-right: -4px; }
+
+/* 千首大列表的续接哨兵：滚到底时摆在这儿，IntersectionObserver 一命中就补一批 */
+.list-more {
+  padding: 16px 0 20px;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  text-align: center;
+  font-size: 11.5px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums; letter-spacing: 0.2px;
+}
+
+.row-item {
+  display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 10px;
+  border-radius: 10px; cursor: default;
+  transition: background 0.12s var(--ease);
+}
+.row-item:hover { background: var(--bg-hover); }
+.row-item.playing { background: var(--accent-soft); }
+.row-item.playing .row-title { color: var(--accent); }
+.row-idx { width: 22px; flex: 0 0 auto; text-align: center; font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.row-cover { width: 38px; height: 38px; border-radius: 8px; background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat; flex: 0 0 auto; }
+.row-text { flex: 1 1 auto; min-width: 0; }
+.row-title { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+.row-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s var(--ease); }
+.row-item:hover .row-actions { opacity: 1; }
+.badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--text-faint); }
+
+/* ---------- 卡片 ---------- */
+.cards {
+  flex: 1 1 auto; overflow-y: auto; display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
+  /* 顶部留白：卡片 hover 会上浮 2px，贴着容器顶边时那 2px 会被 overflow 裁掉，
+     看起来就是封面顶上被切了一道横线。给够空间再让上浮发生 */
+  padding: 6px 4px 12px; margin-top: -6px;
+}
+/* 网格里的占位块（加载中 / 加载失败 / 空态）要跨满整行才能水平居中。
+   否则它只是第一列一个 150px 的 grid item，里面的文案会贴在左边 */
+.cards > .empty { grid-column: 1 / -1; }
+/* 嵌在列表里的专辑网格由外层 .list 负责滚动 */
+.album-hits.cards { flex: 0 0 auto; overflow: visible; margin-top: 0; }
+.card-artist {
+  border: 0; padding: 0; background: none; color: inherit;
+  font: inherit; cursor: pointer;
+}
+.card-artist:hover { color: var(--accent); text-decoration: underline; }
+/* 卡片统一「移入」反馈：整卡上浮 + 封面蒙层 + 简介层一起出现。
+   注意触发条件是 .peeking（接口回来、确认有简介之后才加），不是 :hover：
+   没有简介的卡片悬停不该上浮、不该蒙层，也不该先弹一个空壳出来。
+   阴影保持常亮、不做移入加深，避免那一下「突然变暗」显得生硬。 */
+.card { cursor: default; border-radius: 12px; transition: transform 0.22s var(--ease); user-select: none; }
+.card.peeking { transform: translateY(-4px); }
+.card-cover {
+  position: relative; width: 100%; aspect-ratio: 1; border-radius: 12px;
+  overflow: hidden;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+  box-shadow: var(--shadow);
+}
+/* 封面本身做一层 1.06 倍缓慢放大：背景图是行内 style 设的，
+   这里用 background: inherit 复制一份，缩放它就不会连带把卡片圆角、阴影一起放大 */
+.card-cover::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: inherit;
+  transform: scale(1);
+  transition: transform 0.35s var(--ease);
+}
+.card.peeking .card-cover::before { transform: scale(1.06); }
+/* 封面上的那层暗色不再单独画一个 ::after：它和下面的 .card-peek 渐变叠在一起时
+   透明度不一样，先后出现就会「闪一下变暗」。现在只由信息层自己带渐变 */
+/* 信息层 = 歌单名 + 简介 + 前三首，出现的时机就是接口回来的时机：
+   渐变暗色跟文案一起从 0 淡上来（0.26s），不是先盖一层灰再补字 */
+.card-peek {
+  position: absolute; inset: 0; z-index: 3;
+  display: flex; flex-direction: column;
+  padding: 10px 11px 11px; border-radius: inherit;
+  background: linear-gradient(180deg, rgba(10, 12, 16, 0.46) 0%, rgba(10, 12, 16, 0.72) 56%, rgba(10, 12, 16, 0.88) 100%);
+  /* 不要 backdrop-filter：整块模糊在 WebKit 里很吃 GPU，弹出时会掉帧 */
+  color: #fff; overflow: hidden;
+  opacity: 0; transform: translateY(7px);
+  pointer-events: none;
+  transition: opacity 0.26s var(--ease), transform 0.26s var(--ease);
+}
+.peeking .card-peek { opacity: 1; transform: none; }
+.peek-name {
+  flex: 0 0 auto; font-size: 12.5px; font-weight: 600; line-height: 1.25;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.peek-desc {
+  flex: 0 1 auto; min-height: 0; margin-top: 5px;
+  font-size: 10.5px; line-height: 1.36; color: rgba(255, 255, 255, 0.74);
+  overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  word-break: break-all;
+}
+.peek-tracks {
+  flex: 0 0 auto; margin: auto 0 0; padding: 0 0 0 0; list-style: none;
+  display: flex; flex-direction: column; gap: 2px;
+  padding-right: 26px; /* 右下角播放按钮的位置别压到曲名 */
+}
+.peek-tracks li {
+  display: flex; align-items: baseline; gap: 6px; min-width: 0;
+  font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.9);
+}
+.peek-tracks .pk-idx {
+  flex: 0 0 8px; text-align: center;
+  color: rgba(255, 255, 255, 0.5); font-variant-numeric: tabular-nums;
+}
+.peek-tracks .pk-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek-tracks .peek-empty { color: rgba(255, 255, 255, 0.55); }
+/* 搜索页右上那三张小卡（约 90px 宽）：一套更紧凑的排版，同样放名字 + 简介 + 前三首 */
+.hd-item .card-peek { padding: 6px 7px 7px; }
+.hd-item .peek-name {
+  font-size: 10px; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.hd-item .peek-desc {
+  margin-top: 2px; font-size: 8.5px; line-height: 1.3;
+  -webkit-line-clamp: 2;
+}
+.hd-item .peek-tracks { padding-right: 0; gap: 1px; }
+.hd-item .peek-tracks li { font-size: 8.5px; line-height: 1.32; gap: 3px; }
+.hd-item .peek-tracks .pk-idx { flex: 0 0 7px; }
+/* 信息层出现时，播放按钮从「主题色胶囊」换成纯粹的白色三角，和参照样式一致 */
+.card.peeking .card-play {
+  background: transparent; backdrop-filter: none; z-index: 4;
+  box-shadow: none;
+}
+.card.peeking .card-play svg {
+  width: 22px; height: 22px; fill: #fff; stroke: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.42));
+}
+.card.peeking .card-del { z-index: 4; }
+.card:hover .card-name { color: var(--accent); }
+.card-name { transition: color 0.15s var(--ease); }
+.card-play {
+  position: absolute; right: 10px; bottom: 10px; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent); color: #fff; border: 0;
+  opacity: 0; transform: scale(0.9); transition: all 0.16s var(--ease); cursor: pointer;
+  z-index: 2; /* 盖在封面的 ::before 放大层之上，信息层（z-index 3）之下 */
+}
+.card:hover .card-play { opacity: 1; transform: none; }
+.card-play svg { width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 2.4; }
+/* 自建歌单卡片右上角的删除按钮：和播放按钮一样 hover 才出现。
+   放在 card-cover 内部（不是卡片外），避免被 .cards 的 overflow 裁掉 */
+.card-del {
+  position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 8px;
+  display: grid; place-items: center; border: 0;
+  background: rgba(0, 0, 0, 0.5); color: #fff; backdrop-filter: blur(4px);
+  opacity: 0; transform: scale(0.9); transition: all 0.16s var(--ease); cursor: pointer;
+  z-index: 2;
+}
+.card:hover .card-del { opacity: 1; transform: none; }
+.card-del:hover { background: #e5484d; }
+.card-del svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.card-name { margin-top: 8px; font-size: 13px; line-height: 1.3; }
+.card-sub { font-size: 11.5px; color: var(--text-faint); margin-top: 3px; }
+
+/* ---------- 推荐歌单：顶部分类 + 歌单网格 ---------- */
+/* 分类条：单行横向滚动，选中项用 accent 描边胶囊。放在网格上方，flex 不参与滚动 */
+.discover-cats {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  overflow-x: auto; overflow-y: hidden; padding: 2px 2px 12px;
+  margin: -2px -4px 2px; scrollbar-width: none;
+}
+.discover-cats::-webkit-scrollbar { display: none; }
+.cat-chip {
+  flex: 0 0 auto; height: 30px; padding: 0 15px; border-radius: 15px;
+  border: 1px solid var(--line); background: transparent; color: var(--text-dim);
+  font-family: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.cat-chip:hover { color: var(--text); border-color: var(--text-faint); }
+.cat-chip.active {
+  background: var(--accent-soft); color: var(--accent);
+  border-color: var(--accent); font-weight: 600;
+}
+/* 歌单网格续接哨兵：跨整行，滚动到底补下一页 */
+.discover-grid { align-content: start; }
+.grid-more {
+  grid-column: 1 / -1;
+  padding: 14px 0 6px; text-align: center; font-size: 11.5px;
+  color: var(--text-faint); font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.grid-more:hover { color: var(--text-dim); }
+
+/* ---------- 歌词 ---------- */
+/* ---------- 底部歌词面板（点播放条左侧弹出） ---------- */
+/* 默认 display:none —— 不依赖 transform 做隐藏（踩过：某些情况下
+   translateY(calc(100% + 76px)) 没把面板移走，面板会漏在内容区上面）。
+   展开时用 keyframes 播入场动画，收起由 JS 直接切 display。 */
+.lyrics-sheet { position: fixed; left: 0; right: 0; top: 52px; bottom: 76px; z-index: 27; display: none; }
+.lyrics-sheet.open { display: block; }
+.lyrics-panel {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg-solid);
+  border-top: 1px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -16px 44px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+}
+/* 背景 = 当前封面放大高斯模糊，再压一层主题底色保证文字可读 */
+.lyrics-panel::before {
+  content: ""; position: absolute; inset: -60px; z-index: 0;
+  background-image: var(--np-cover, none);
+  background-position: center; background-size: cover; background-repeat: no-repeat;
+  filter: blur(48px) saturate(150%);
+  transform: scale(1.12);
+  opacity: 0.92;
+  pointer-events: none;
+}
+.lyrics-panel::after {
+  content: ""; position: absolute; inset: 0; z-index: 0;
+  background: var(--bg-solid);
+  opacity: 0.76;
+  pointer-events: none;
+}
+.lyrics-panel > *:not(.sheet-tools):not(.spectrum-wrap):not(.panel-toggles) { position: relative; z-index: 1; }
+/* 进出都用 transition：收起时也能看到面板滑下去，而不是啪一下消失 */
+.lyrics-panel { transform: translateY(100%); transition: transform 0.26s var(--ease); }
+.lyrics-sheet.open .lyrics-panel { transform: none; }
+
+/* 左右留白统一在容器上，封面块和歌词区共享同一条边界，看起来才对称 */
+.lyrics-layout { flex: 1 1 auto; display: flex; min-height: 0; padding: 0 26px; gap: 20px; }
+.lyrics-side {
+  width: 200px; flex: 0 0 auto; min-height: 0;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  text-align: center; gap: 14px;
+  padding: 16px 0;
+}
+.lyrics-cover {
+  width: 100%; aspect-ratio: 1 / 1; flex: 0 0 auto;
+  border-radius: 14px;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+}
+.lyrics-name { min-width: 0; max-width: 100%; }
+.lyrics-title { font-size: 16px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyrics-sub { font-size: 12px; color: var(--text-dim); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyrics-tools { display: flex; gap: 8px; margin-top: auto; }
+
+.lyrics-main { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* 底部音谱：一排细竖条贴在面板最底部，横贯整个面板（含左侧封面那列）。
+   绝对定位挂在 .lyrics-panel 上，所以 left/right:0 就是全宽；
+   z-index 与歌词层同级、但 DOM 在 .lyrics-layout 之前，于是只当背景纹理。
+   顶端淡出改由 canvas 自己画（见 drawSpectrum），这里不放 mask：WebKit 里
+   mask 和 transition 同时挂在一个元素上时，transform/opacity 的过渡会被跳过 */
+.spectrum-wrap {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 96px; z-index: 1;
+  pointer-events: none;
+  transition: transform 0.38s var(--ease-soft), opacity 0.3s var(--ease-soft);
+}
+/* 关掉音谱时从面板底部退下去（面板 overflow:hidden 会裁掉），开的时候再抬上来。
+   不用 display:none，否则没有过渡可放；宽高一直有效，drawSpectrum 照样能量尺寸 */
+.spectrum-wrap.is-off { transform: translateY(100%); opacity: 0; }
+.spectrum {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: block; opacity: 0.9;
+}
+.lyrics-main .lyrics-scroll { position: relative; }
+
+.sheet-tools {
+  position: absolute; top: 8px; right: 16px; z-index: 5;
+  display: flex; align-items: center; gap: 8px;
+}
+/* 左上角：弹幕 / 评论开关。无底色，直接压在弹幕条上，只留细边框 */
+.panel-toggles {
+  position: absolute; top: 10px; left: 14px; z-index: 5;
+  display: flex; align-items: center; gap: 6px;
+}
+/* 不跟主题色走，只跟明暗：文字/描边都取当前主题的正文色，
+   压在壁纸照片上再加一层随主题反向的极淡投影，亮图暗图都读得清 */
+.panel-toggles .ghost-btn.tiny {
+  height: 24px; padding: 0 9px; font-size: 11.5px;
+  border-color: var(--ghost-line);
+  color: var(--text);
+  text-shadow: var(--skin-text-shadow, none);
+}
+.panel-toggles .ghost-btn.tiny:hover {
+  border-color: var(--text);
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.panel-toggles .ghost-btn.tiny:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 歌词相关操作：竖排贴歌词右侧，默认隐身，鼠标移入歌词区才浮出。
+   不要容器底色 —— 一整块深色方块压在歌词上太丑，只留每个按钮自己的细边框。 */
+.lyric-side-tools {
+  /* 视觉居中要按整个面板算：lyrics-main 被顶部弹幕条（84+16）推下去了，
+     直接 50% 会让这组按钮看着偏低，减掉弹幕条高度的一半拉回来 */
+  position: absolute; right: -18px; top: calc(50% - 50px); transform: translateY(-50%);
+  z-index: 4;
+  display: flex; flex-direction: column; align-items: stretch; gap: 5px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.16s var(--ease);
+}
+.lyrics-main:hover .lyric-side-tools { opacity: 1; pointer-events: auto; }
+.lyric-side-tools .ghost-btn.tiny {
+  display: flex; align-items: center; justify-content: center;
+  width: 56px; height: 24px; padding: 0; font-size: 11.5px; text-align: center;
+  border-color: var(--ghost-line); color: var(--text);
+  background: transparent;
+  text-shadow: var(--skin-text-shadow, none);
+}
+.lyric-side-tools .ghost-btn.tiny:hover {
+  border-color: var(--text); color: var(--text);
+  background: var(--bg-hover);
+}
+/* 时差数值是「读数」不是按钮：按钮都改成主题色了，这里改用正文色 +
+   略大字号，才不会和满排 accent 文字混在一起 */
+.lyric-side-tools b {
+  text-align: center; font-size: 12px; font-weight: 700;
+  color: var(--text); font-variant-numeric: tabular-nums;
+  padding: 1px 0;
+}
+.sheet-tools .icon-btn { width: 26px; height: 26px; border-radius: 8px; }
+.sheet-tools .icon-btn:hover { background: var(--bg-hover); }
+/* 顶部横杠：点一下收起面板（热区给足，别只有那条 4px 的线可点） */
+.queue-grip { cursor: pointer; }
+.ghost-btn {
+  height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: transparent; color: var(--text-dim); font-size: 12px; font-family: inherit; cursor: pointer;
+  transition: all 0.15s var(--ease); white-space: nowrap;
+}
+.ghost-btn:hover { border-color: var(--accent); color: var(--accent); }
+.ghost-btn.wide { width: 100%; height: 34px; }
+.ghost-btn:disabled { opacity: 0.45; cursor: default; border-color: var(--line); color: var(--text-dim); }
+
+/* 歌单详情右上角：播放全部 / 收藏歌单 */
+.head-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.head-actions:empty { display: none; }
+.head-actions .ghost-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; font-size: 12px;
+}
+.head-actions .ghost-btn svg { width: 13px; height: 13px; stroke-width: 2; }
+/* 「新建歌单」的加号换成描边图标，所以按钮要能和文字横向对齐 */
+#newPlaylistBtn { display: inline-flex; align-items: center; gap: 5px; }
+#newPlaylistBtn svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.head-actions .ghost-btn svg.play { fill: none; stroke: currentColor; }
+.head-actions .ghost-btn.primary {
+  border-color: transparent; background: var(--accent); color: #fff; font-weight: 600;
+}
+.head-actions .ghost-btn.primary:hover { filter: brightness(1.06); color: #fff; }
+.head-actions .ghost-btn.primary:disabled { background: var(--bg-hover); color: var(--text-dim); filter: none; }
+/* 收藏歌单：不整颗按钮高亮（不要 accent 描边和底色），只把爱心点亮成实心。
+   文字保持常态颜色，未收藏时爱心是空心描边 —— 一眼就能看出点没点 */
+.head-actions .ghost-btn.subbed svg path { fill: var(--accent); stroke: none; stroke-width: 0; }
+/* 自己的歌单：显示「已收藏」但点不了，别按普通 disabled 淡成灰色 */
+.head-actions .ghost-btn.subbed:disabled { opacity: 0.9; cursor: default; }
+
+.lyrics-scroll {
+  flex: 1 1 auto; overflow: hidden; position: relative;
+  mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 84%, transparent 100%);
+}
+.lyrics-lines {
+  position: absolute; left: 0; right: 0; top: 50%;
+  transition: transform 0.42s var(--ease);
+  will-change: transform;
+}
+.lyric-line {
+  padding: 9px 0; font-size: var(--lyric-size, 20px); line-height: 1.45; font-weight: 600;
+  text-align: center; color: var(--text-faint); transition: color 0.25s var(--ease), opacity 0.25s var(--ease);
+  opacity: 0.55;
+}
+.lyrics-lines[data-align='left'] .lyric-line { text-align: left; padding-left: 24px; }
+/* 右对齐要留出右侧竖排按钮的地盘：那组按钮浮在歌词区上（右侧内探约 38px + 56px 宽），
+   只留 24px 会让文字直接压到按钮底下。68px = 按钮内探宽度 + 留白。
+   居中同理，用左右对称的 44px，既不偏心也不被按钮压住。 */
+.lyrics-lines[data-align='right'] .lyric-line { text-align: right; padding-right: 68px; }
+.lyrics-lines[data-align='center'] .lyric-line { padding-left: 44px; padding-right: 44px; }
+.lyric-line.near { opacity: 0.8; }
+.lyric-line.current { opacity: 1; }
+/* 点某一行跳转播放位置 */
+.lyric-line { cursor: pointer; }
+.lyric-line:hover { opacity: 1; color: var(--text-dim); }
+.lyric-line.current:hover { color: inherit; }
+/* 逐字/逐行填充：双层文字，靠宽度裁切，不用 background-clip:text */
+.lyric-word, .lyric-plain { position: relative; display: inline-block; }
+.lw-base {
+  color: var(--text-faint); transition: color 0.25s var(--ease);
+  /* 和填充层用同一套排版规则，否则 WebKit 下两层字宽不同会重影 */
+  white-space: nowrap; letter-spacing: inherit;
+}
+.lyric-line.near .lw-base { color: var(--text-dim); }
+.lyric-line.current .lw-base { color: var(--text-dim); }
+.lw-fill {
+  position: absolute; left: 0; top: 0; width: var(--p, 0%);
+  overflow: hidden; white-space: nowrap; letter-spacing: inherit; color: var(--accent);
+  line-height: inherit; pointer-events: none;
+}
+
+/* 弹幕条在面板顶部：上边距让开右上角那排工具按钮（top:8px + 28px 高），
+   否则弹幕第一行会被「弹幕 开 / 评论 / ✕」压住 */
+/* 弹幕条：关掉时整条收起（height 0、外边距 0），不再空着一段。
+   画布固定 84 高、外壳 overflow:hidden，收放时只被裁切不会一起压扁；
+   下方 .lyrics-layout 是 flex 撑满的，会跟着这条的高度一起伸缩（不回弹） */
+.barrage-wrap {
+  width: 100%; height: 84px; flex: 0 0 auto; position: relative; margin-top: 16px;
+  overflow: hidden;
+  transition: height 0.34s var(--ease-soft), margin-top 0.34s var(--ease-soft);
+}
+.barrage-wrap.is-off { height: 0; margin-top: 0; }
+#barrageCanvas {
+  width: 100%; height: 84px; display: block;
+  transition: transform 0.34s var(--ease-soft), opacity 0.26s var(--ease-soft);
+}
+/* 关掉时整条往上退出去，开的时候从上面滑下来 */
+.barrage-wrap.is-off #barrageCanvas { transform: translateY(-100%); opacity: 0; }
+
+/* ---------- 评论 ---------- */
+.comments { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: 16px; }
+.comment {
+  display: flex; gap: 10px; padding: 12px 4px; border-bottom: 1px solid var(--line);
+}
+.comment:last-child { border-bottom: 0; }
+/* 评论翻页的页脚：加载中 / 继续上滑 / 没有更多了。
+   用 flex 居中而不是靠 text-align：里面的 .loading 是 inline-flex，
+   一旦外层也被套上别的 display 就会跑偏 */
+.comment-foot {
+  padding: 16px 0 8px;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  text-align: center;
+  font-size: 11.5px; color: var(--text-faint); user-select: none;
+}
+.comment-foot.clickable { cursor: pointer; }
+.comment-foot.clickable:hover { color: var(--text-dim); }
+.comment-foot.is-loading { color: var(--text-faint); }
+.c-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--cover-fallback) var(--avatar-ph) center/cover no-repeat; flex: 0 0 auto; }
+.c-body { flex: 1; min-width: 0; }
+.c-top { display: flex; align-items: baseline; gap: 8px; }
+.c-user { font-size: 12.5px; color: var(--text-dim); }
+.c-time { font-size: 11px; color: var(--text-faint); }
+.c-text { font-size: 13.5px; line-height: 1.55; margin-top: 5px; word-break: break-word; user-select: text; }
+.c-replied { font-size: 12px; color: var(--text-faint); margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); }
+.c-like {
+  display: flex; align-items: center; gap: 4px; border: 0; background: none; cursor: pointer;
+  color: var(--text-faint); font-size: 11.5px; font-family: inherit; padding: 4px 2px; flex: 0 0 auto;
+  align-self: flex-start;
+}
+.c-like svg { width: 14px; height: 14px; stroke-width: 1.7; }
+.c-like.liked { color: var(--accent); }
+.c-like.liked svg { fill: var(--accent); stroke: none; stroke-width: 0; }
+.segmented { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--bg-hover); }
+.segmented button {
+  border: 0; background: transparent; color: var(--text-dim); font-size: 12px; font-family: inherit;
+  padding: 4px 10px; border-radius: 7px; cursor: pointer; transition: all 0.14s var(--ease);
+}
+.segmented button.active { background: var(--bg-solid); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+
+/* ---------- 导入 ---------- */
+#importText {
+  width: 100%; height: 120px; flex: 0 0 auto; resize: none; padding: 12px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg-hover);
+  color: var(--text); font-family: inherit; font-size: 13px; line-height: 1.6; outline: none;
+  user-select: text;
+}
+#importText:focus { border-color: var(--accent); }
+.import-actions { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.primary-btn {
+  height: 32px; padding: 0 16px; border: 0; border-radius: 9px; background: var(--accent);
+  color: #fff; font-size: 13px; font-family: inherit; cursor: pointer; font-weight: 550;
+}
+.primary-btn:hover { filter: brightness(1.08); }
+.primary-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* ---------- 播放列表（右侧抽屉，不全屏宽） ---------- */
+/* 层级：歌词面板 27 < 抽屉遮罩 28 < 播放列表 29 < 设置抽屉 30 < Toast 40
+   播放列表要能盖在歌词面板上（听歌时同时看歌词和列表） */
+.queue-sheet {
+  position: fixed; top: 52px; right: 10px; bottom: 84px; width: 360px; max-width: calc(100% - 20px);
+  z-index: 29;
+  display: flex; flex-direction: column;
+  min-height: 0;
+  background: var(--bg-solid);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: -10px 8px 44px rgba(0, 0, 0, 0.34);
+  transform: translateX(calc(100% + 20px));
+  transition: transform 0.26s var(--ease);
+  pointer-events: none;
+  will-change: transform;
+  overflow: hidden;
+}
+.queue-sheet.open { transform: none; pointer-events: auto; }
+
+/* 侧边抽屉：顶部横杠没意义了，收起来 */
+.queue-sheet .queue-grip { display: none; }
+
+.queue-grip { display: flex; justify-content: center; padding: 9px 0 5px; cursor: default; }
+.queue-grip span { width: 38px; height: 4px; border-radius: 2px; background: var(--bg-active); }
+
+.queue-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  height: 42px; padding: 0 14px 0 18px; flex: 0 0 auto;
+  border-bottom: 1px solid var(--line);
+}
+.queue-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.queue-title b {
+  margin-left: 6px; font-size: 11.5px; font-weight: 500; color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.queue-actions { display: flex; align-items: center; gap: 4px; }
+.ghost-btn.tiny { height: 24px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
+
+.queue-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 10px 14px;
+  display: grid; grid-template-columns: 1fr;
+  grid-auto-rows: min-content; gap: 2px; align-content: start;
+}
+.q-item {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px;
+  border-radius: 9px; cursor: pointer; min-width: 0;
+  transition: background 0.12s var(--ease);
+}
+.q-item:hover { background: var(--bg-hover); }
+.q-item.playing { background: var(--accent-soft); }
+.q-item.playing .q-title { color: var(--accent); }
+.q-cover {
+  width: 30px; height: 30px; border-radius: 7px; flex: 0 0 auto;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+}
+.q-idx {
+  width: 18px; flex: 0 0 auto; text-align: center; font-size: 11px;
+  color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.q-item.playing .q-idx { color: var(--accent); }
+.q-text { min-width: 0; flex: 1; }
+.q-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-artist { font-size: 11px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+
+/* 播放条上的“列表”按钮（在音量条右侧） */
+.queue-btn { position: relative; gap: 5px; height: 26px; min-width: 26px; padding: 0 6px; flex: 0 0 auto; }
+.queue-btn.active { background: var(--accent-soft); color: var(--accent); }
+.q-badge {
+  min-width: 17px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: var(--bg-active); color: var(--text-dim);
+  font-size: 10px; line-height: 16px; text-align: center;
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.queue-btn.active .q-badge { background: var(--accent); color: #fff; }
+.q-badge.hidden { display: none; }
+
+/* ---------- 播放条 ---------- */
+.player {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 18px;
+  height: 76px; padding: 0 16px; border-top: 1px solid var(--line);
+  background: var(--bg-elev); backdrop-filter: blur(24px) saturate(160%);
+}
+.np { display: flex; align-items: center; gap: 10px; width: 260px; flex: 0 0 auto; min-width: 0; cursor: pointer; border-radius: 10px; padding: 4px 6px; margin-left: -6px; transition: background 0.15s var(--ease); }
+.np-cover {
+  width: 44px; height: 44px; border-radius: 10px; flex: 0 0 auto;
+  background: var(--cover-fallback) var(--cover-ph) center/cover no-repeat;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+.np:hover { background: var(--bg-hover); }
+.np-cover.spin { animation: spin 18s linear infinite; border-radius: 50%; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 曲目加载中：封面上压一层暗罩 + 转圈。跟「正在播放」的转唱片区分开 ——
+   以前加载和播放是同一个样子，网络慢的时候看着像卡住了 */
+.np-cover { position: relative; }
+.np-cover.is-loading { border-radius: 10px; animation: none; }
+.np-cover.is-loading::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; background: rgba(0, 0, 0, 0.42);
+}
+.np-cover.is-loading::after {
+  content: ''; position: absolute; inset: 0; margin: auto;
+  width: 18px; height: 18px; border-radius: 50%;
+  /* 只在顶部留一段亮弧，其余透明：整圈淡边在 44px 的封面上会糊成一个圆环，看不出在转 */
+  border: 2px solid transparent;
+  border-top-color: #fff;
+  animation: mb-spin 0.9s linear infinite;
+}
+.np-text { min-width: 0; flex: 1; }
+.np-title { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-artist { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+/* 收藏点亮：所有入口的爱心统一实心填充，无描边 */
+#favBtn.on svg, .fav-btn.on svg { fill: var(--accent); stroke: none; stroke-width: 0; }
+
+.controls { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.play-btn {
+  width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent);
+  color: #fff; display: grid; place-items: center; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(229, 72, 77, 0.36); transition: transform 0.12s var(--ease);
+}
+.play-btn:hover { transform: scale(1.05); }
+.play-btn svg { width: 20px; height: 20px; }
+/* 播放模式 / 桌面歌词：统一线性图标，不用文字（文字在紧凑播放条里很挤） */
+.mode-btn { width: 30px; min-width: 30px; padding: 0; color: var(--text-faint); }
+.mode-btn svg { width: 17px; height: 17px; }
+.lyrics-btn svg { width: 17px; height: 17px; }
+.lyrics-btn.on { background: var(--accent-soft); color: var(--accent); }
+
+.progress-row { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.time { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; width: 38px; text-align: center; flex: 0 0 auto; }
+.progress { position: relative; flex: 1 1 auto; height: 4px; border-radius: 3px; background: var(--bg-active); cursor: pointer; }
+.progress-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--accent); }
+.progress-knob {
+  position: absolute; top: 50%; left: 0; width: 10px; height: 10px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.35); transform: translate(-50%, -50%);
+  opacity: 0; transition: opacity 0.15s var(--ease);
+}
+.progress:hover .progress-knob { opacity: 1; }
+#volume { width: 76px; accent-color: var(--accent); flex: 0 0 auto; }
+
+/* ---------- 抽屉 ---------- */
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 320px; z-index: 30;
+  background: var(--bg-solid); border-left: 1px solid var(--line);
+  transform: translateX(100%); transition: transform 0.24s var(--ease);
+  display: flex; flex-direction: column; box-shadow: var(--shadow);
+}
+.drawer.open { transform: none; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.drawer-head h3 { font-size: 15px; font-weight: 650; }
+.drawer-body { padding: 8px 18px 18px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+.row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.row > span { width: 62px; flex: 0 0 auto; color: var(--text-dim); }
+.row.col { flex-direction: column; align-items: stretch; gap: 6px; }
+.row.col > span.sect {
+  width: auto; font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+  color: var(--text-faint);
+}
+.row input[type="range"] { flex: 1; accent-color: var(--accent); }
+.row b { font-size: 12px; color: var(--text-dim); width: 26px; text-align: right; font-weight: 500; }
+
+/* 桌面歌词高亮色色卡：纯色就是两色相同的渐变，统一用同一个渲染 */
+.swatches { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; }
+.swatches button {
+  width: 20px; height: 20px; padding: 0; border-radius: 6px;
+  border: 0;
+  background: linear-gradient(90deg, var(--c1, #fff), var(--c2, #fff));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+}
+/* 选中态同样用内描边贴边，不再用 border 占位（border 会把渐变压小、看着比邻居小一圈）。
+   颜色不能跟 --text 走：设置面板是固定深色底，浅色主题下 --text 是近黑，描边会看不见 */
+/* 倍数一律取整：2.5px 这类半像素在 1x 屏上会被逐边四舍五入（上边进位成 3px、其余 2px），
+   看着就是「上边框更粗」 */
+.swatches button.active {
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3px rgba(0, 0, 0, 0.45);
+}
+.swatches button:hover { transform: scale(1.08); }
+
+/* 皮肤卡片：色块预览 + 名称，选中描边 */
+.skin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; }
+/* 名称直接压在色块里：整卡就是一块渐变色，名字居中，不再单独占一行。
+   卡片同时充当壁纸缩略图：壁纸在最底层，上面罩一层同色半透明渐变，
+   这样「选哪个皮肤」和「选完长什么样」是同一件事。
+   渐变写在 background-image 里而不是伪元素：同一层叠里的渐变天然压在图上面，
+   文字又天然压在两者上面，不需要 z-index 折腾。 */
+.skin-card {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  height: 44px; padding: 0 8px; border-radius: 9px; cursor: pointer;
+  /* 不用透明 border 占位：选中描边要靠边，border 的 1.5px 会在卡片和内描边之间留一道缝 */
+  border: 0;
+  background-color: var(--sk1);
+  background-image: linear-gradient(135deg, var(--sk1a, rgba(0, 0, 0, 0.22)), var(--sk2a, rgba(0, 0, 0, 0.5))),
+    var(--sk-img, none);
+  background-size: cover, cover;
+  background-position: center, center;
+  font-family: inherit; font-size: 11.5px; color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: filter 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+/* 「跟随系统」没有固定壁纸：缩略图跟着明暗走，和主界面保持一致 */
+body.theme-dark .skin-card[data-skin="system"] { --sk-img: url("assets/skins/system-dark.jpg"); }
+body.theme-light .skin-card[data-skin="system"] { --sk-img: url("assets/skins/system-light.jpg"); }
+
+/* 自定义皮肤卡：底色用中性灰，图（--sk-img）由 JS 从 state.skinImage 塞进来 */
+.skin-card[data-skin="custom"] {
+  --sk1: rgba(255, 255, 255, 0.10);
+  --sk2: rgba(255, 255, 255, 0.04);
+  --sk1a: rgba(255, 255, 255, 0.05);
+  --sk2a: rgba(0, 0, 0, 0.30);
+}
+/* 还没上传图：只留一个虚化的空位，提示这儿能双击 */
+.skin-card.skin-empty {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: none;
+}
+.skin-card.skin-empty:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32); }
+/* 右上角小 ×：清掉自定义图，只在有图且悬停/选中时露出来 */
+/* 清除按钮：圆底 + 线性叉。原来用「×」字符，11px 的字符是实心笔画，跟别处的描边图标不是一套 */
+.skin-clear {
+  position: absolute; top: 3px; right: 3px;
+  width: 16px; height: 16px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.52);
+  color: #fff;
+  text-shadow: none;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.12s var(--ease);
+}
+.skin-clear svg { width: 11px; height: 11px; stroke-width: 2.8; }
+/* 没图时卡片显示「＋ 自定义」：加号也用描边图标，不用全角字符 */
+.skin-txt { display: inline-flex; align-items: center; gap: 3px; }
+.skin-txt .plus { width: 11px; height: 11px; stroke-width: 2.6; }
+.skin-card:hover .skin-clear,
+.skin-card.active .skin-clear { opacity: 1; pointer-events: auto; }
+.skin-clear:hover { background: rgba(0, 0, 0, 0.85); }
+.skin-card:hover { filter: brightness(1.08); }
+/* 选中用白色内描边：accent 描边在绯红/暮紫这种同色块上根本看不出来。
+   inset 从 border-box 内缘起算，border 归零后正好贴着卡片外边，不再留缝；
+   外圈不再加 accent 光环，否则选中卡看起来比邻居大一圈 */
+.skin-card.active {
+  font-weight: 600;
+  /* 2px 白描边 + 1px 内暗边，四个边都是整数像素，不会出现某一边粗一像素 */
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.98),
+    inset 0 0 0 3px rgba(0, 0, 0, 0.22);
+}
+/* 主题色色板：最后一个彩虹块是「自定义取色」，打开应用内取色面板；
+   当前色不在预设里时，它会被点亮成那个颜色（.picked） */
+.swatches button.swatch-rainbow {
+  background: conic-gradient(from 0deg, #ff2d55, #ff9f0a, #ffd60a, #34d399, #22d3ee, #3b82f6, #a970ff, #ff2d55);
+}
+.swatches button.swatch-rainbow.picked {
+  background: linear-gradient(90deg, var(--c1, #fff), var(--c2, #fff));
+}
+
+/* 取色面板：SV 方块（横轴饱和度、纵轴明度）+ 色相条，挂在 body 上
+   （抽屉是 transform + 内部滚动，绝对定位面板会被裁掉） */
+.accent-panel {
+  position: fixed; z-index: 60; width: 186px; padding: 10px;
+  border-radius: 12px; background: var(--bg-solid); border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.ap-sv {
+  position: relative; height: 92px; border-radius: 8px;
+  background: #f00; cursor: crosshair; touch-action: none;
+}
+.ap-sv .ap-white, .ap-sv .ap-black { position: absolute; inset: 0; border-radius: 8px; }
+.ap-sv .ap-white { background: linear-gradient(to right, #fff, rgba(255, 255, 255, 0)); }
+.ap-sv .ap-black { background: linear-gradient(to top, #000, rgba(0, 0, 0, 0)); }
+.ap-dot {
+  position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border-radius: 50%; border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.ap-hue {
+  position: relative; height: 12px; border-radius: 6px; cursor: pointer; touch-action: none;
+  background: linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%);
+}
+.ap-hdot {
+  position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 50%; border: 2px solid #fff; background: transparent;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.ap-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-hex { font-size: 11px; letter-spacing: 0.3px; color: var(--text-dim); font-weight: 500; }
+.ap-follow {
+  border: 0; background: var(--bg-hover); color: var(--text-dim);
+  font-family: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; cursor: pointer;
+}
+.ap-follow:hover { background: var(--bg-active); color: var(--text); }
+
+/* 字体下拉：自定义组件，不用系统 <select> 的原生弹层（深色下是灰色渐变块，很丑） */
+.sel { flex: 1 1 auto; min-width: 0; }
+.sel-btn {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 28px;
+  padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg-hover); color: var(--text);
+  font-family: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.sel-btn:hover { background: var(--bg-active); }
+.sel.open .sel-btn { border-color: var(--accent); }
+.sel-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-caret {
+  width: 12px; height: 12px; flex: 0 0 auto; color: var(--text-faint);
+  fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+  transition: transform 0.15s var(--ease);
+}
+.sel.open .sel-caret { transform: rotate(180deg); }
+/* 面板挂在 body 上：抽屉有 transform + 内部滚动，放在里面会被裁掉 */
+.sel-menu {
+  position: fixed; z-index: 60; display: none;
+  padding: 4px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg-solid); box-shadow: var(--shadow);
+  max-height: 244px; overflow-y: auto;
+}
+.sel-menu.open { display: block; }
+.sel-opt {
+  display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font-family: inherit; font-size: 12.5px;
+  text-align: left; cursor: pointer; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.sel-opt:hover { background: var(--bg-hover); }
+.sel-opt.active { color: var(--accent); font-weight: 600; }
+.sel-opt.active::after { content: '✓'; float: right; margin-left: 10px; font-weight: 600; }
+
+input[type="color"] {
+  width: 34px; height: 24px; padding: 0; border: 1px solid var(--line);
+  border-radius: 7px; background: transparent; cursor: pointer; flex: 0 0 auto;
+}
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.hint { font-style: normal; font-size: 10.5px; color: var(--text-faint); flex: 1 1 auto; }
+.kv { font-size: 11.5px; color: var(--text-faint); line-height: 1.7; }
+.drawer-mask {
+  position: fixed; inset: 0; z-index: 28; background: rgba(0, 0, 0, 0.28);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s var(--ease);
+}
+.drawer-mask.open { opacity: 1; pointer-events: auto; }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px);
+  padding: 9px 16px; border-radius: 10px; background: rgba(20, 20, 24, 0.92);
+  color: #fff; font-size: 12.5px; opacity: 0; pointer-events: none;
+  transition: all 0.22s var(--ease); z-index: 40; max-width: 70vw;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--bg-active); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+::-webkit-scrollbar-track { background: transparent; }
+
+.empty { display: grid; place-items: center; height: 100%; color: var(--text-faint); font-size: 13px; gap: 6px; }
+
+/* ---------- 登录浮层 ---------- */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 60; display: none;
+  place-items: center; background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+}
+.modal-mask.open { display: grid; }
+.modal-card {
+  width: 380px; padding: 18px; border-radius: 16px;
+  background: var(--bg-solid); border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; }
+.modal-head h3 { font-size: 15px; font-weight: 650; }
+.qr-box {
+  width: 236px; height: 236px; margin: 0 auto; padding: 8px;
+  border-radius: 12px; background: #fff; display: grid; place-items: center;
+}
+.qr-box svg { width: 100%; height: 100%; }
+.qr-hint { color: #6b6b73; font-size: 12px; text-align: center; padding: 0 12px; }
+.qr-status { text-align: center; font-size: 12.5px; color: var(--text-dim); }
+.modal-sep {
+  display: flex; align-items: center; gap: 10px;
+  color: var(--text-faint); font-size: 11px;
+}
+.modal-sep::before, .modal-sep::after {
+  content: ""; flex: 1; height: 1px; background: var(--line);
+}
+#cookieInput {
+  width: 100%; height: 64px; resize: none; padding: 9px 10px;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--bg-hover);
+  color: var(--text); font-size: 11.5px; font-family: inherit; outline: none; user-select: text;
+}
+#cookieInput:focus { border-color: var(--accent); }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+/* 应用内输入/确认弹层（替代 WKWebView 不支持的 window.prompt / confirm） */
+.ask-card { width: 340px; }
+.ask-msg { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-dim); }
+.primary-btn.danger { background: #e5484d; }
+.modal-input {
+  width: 100%; height: 34px; padding: 0 10px; box-sizing: border-box;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--bg-hover);
+  color: var(--text); font-size: 13px; font-family: inherit; outline: none; user-select: text;
+}
+.modal-input:focus { border-color: var(--accent); }
+
+/* ---------- 设置里的「版本与更新」 ---------- */
+.ver-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ver-cur { font-style: normal; font-size: 11.5px; color: var(--accent); margin-left: auto; }
+.ver-note { font-size: 11.5px; color: var(--text-faint); line-height: 1.5; margin-top: 6px; }
+.ver-note.err { color: #e5484d; }
+.ver-note.ok { color: #3ecf8e; }
+/* 有新版本时把标题栏的版本号点亮，不弹窗也能看到 */
+.brand-ver.has-update { color: var(--accent); }
+.brand-ver.has-update::after {
+  content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--accent); margin-left: 5px; vertical-align: 1px;
+}
+
+/* ---------- 更新日志 / 版本检查面板 ---------- */
+.update-mask { position: fixed; inset: 0; z-index: 70; display: none; place-items: center; background: rgba(0, 0, 0, 0.5); }
+.update-mask.open { display: grid; }
+.update-card {
+  width: 460px; max-height: 76vh; display: flex; flex-direction: column; gap: 12px;
+  padding: 18px; border-radius: 16px;
+  background: var(--bg-solid); border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.update-card .modal-head { align-items: flex-start; }
+.upd-sub { margin: 4px 0 0; font-size: 11.5px; color: var(--text-dim); }
+.upd-source { display: flex; gap: 8px; align-items: center; }
+#updRepo {
+  flex: 1; height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg-hover); color: var(--text);
+  font-size: 12px; font-family: inherit; outline: none; user-select: text;
+}
+#updRepo:focus { border-color: var(--accent); }
+.upd-list { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+.upd-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg-hover); }
+.upd-item.is-new { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.upd-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.upd-head b { font-size: 13px; }
+.upd-date { font-size: 11px; color: var(--text-faint); }
+.upd-badge {
+  font-style: normal; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+  background: var(--accent); color: #fff;
+}
+.upd-badge.muted { background: var(--bg-active); color: var(--text-dim); }
+.upd-notes { margin: 0; padding-left: 15px; display: flex; flex-direction: column; gap: 4px; }
+.upd-notes li { font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.upd-notes li.sec {
+  list-style: none; margin-left: -15px; font-weight: 600;
+  color: var(--text); font-size: 12px;
+}
+.upd-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.upd-empty { font-size: 12px; color: var(--text-faint); text-align: center; padding: 18px 0; }

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>MusicBox 桌面歌词</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <div class="overlay">
+    <!-- 左上角：鼠标移入才出现（播放控制 / 歌词配色 / 收藏） -->
+    <div class="ptools" id="ptools">
+      <button class="pt-btn" id="ovPrev" title="上一首"><svg viewBox="0 0 24 24"><path d="M18 6v12L8 12z"/><path d="M6 5v14"/></svg></button>
+      <button class="pt-btn" id="ovPlay" title="播放 / 暂停"><svg viewBox="0 0 24 24" id="ovPlayIcon"><path d="M8 5l11 7-11 7z"/></svg></button>
+      <button class="pt-btn" id="ovNext" title="下一首"><svg viewBox="0 0 24 24"><path d="M6 6v12l10-6z"/><path d="M18 5v14"/></svg></button>
+      <span class="pt-sep"></span>
+      <div class="pt-palette-wrap">
+        <button class="pt-btn" id="ovPalette" title="歌词高亮颜色"><svg viewBox="0 0 24 24"><path d="M12 3.6c3.2 3.4 5.7 6.2 5.7 9.2a5.7 5.7 0 0 1-11.4 0c0-3 2.5-5.8 5.7-9.2z"/></svg></button>
+        <div class="pt-colors" id="ovColors">
+          <button data-from="#ff2d55" data-to="#ff8a3d" style="--c1:#ff2d55;--c2:#ff8a3d" title="红 → 橙"></button>
+          <button data-from="#ff5f9e" data-to="#a855f7" style="--c1:#ff5f9e;--c2:#a855f7" title="粉 → 紫"></button>
+          <button data-from="#22d3ee" data-to="#3b82f6" style="--c1:#22d3ee;--c2:#3b82f6" title="青 → 蓝"></button>
+          <button data-from="#fbbf24" data-to="#f97316" style="--c1:#fbbf24;--c2:#f97316" title="金 → 橘"></button>
+          <button data-from="#ff2d55" data-to="#ff2d55" style="--c1:#ff2d55;--c2:#ff2d55" title="纯红"></button>
+          <button data-from="#ffffff" data-to="#ffffff" style="--c1:#ffffff;--c2:#ffffff" title="纯白"></button>
+        </div>
+      </div>
+      <div class="pt-font-wrap">
+        <button class="pt-btn" id="ovFont" title="歌词字体"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M8.5 19h7"/></svg></button>
+        <div class="pt-fonts" id="ovFonts"></div>
+      </div>
+      <button class="pt-btn" id="ovFav" title="收藏"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.2A4 4 0 0 1 12 8a4 4 0 0 1 7 2.8C19 15.6 12 20 12 20Z"/></svg></button>
+      <span class="pt-sep"></span>
+      <button class="pt-btn pt-txt" id="ovFontDec" title="字号 −">A−</button>
+      <button class="pt-btn pt-txt" id="ovFontInc" title="字号 +">A+</button>
+      <button class="pt-btn pt-txt" id="ovFontReset" title="字号重置">↺</button>
+    </div>
+    <div class="lyric-block">
+      <span class="dots" id="dots"><i></i><i></i><i></i></span>
+      <div class="line" id="line">
+        <span class="placeholder">MusicBox 桌面歌词</span>
+      </div>
+      <div class="next" id="next"></div>
+    </div>
+    <div class="tools">
+      <button id="resetBtn" title="复位：回到屏幕底部居中" aria-label="复位">
+        <svg viewBox="0 0 24 24"><g transform="translate(1.9 1.9) scale(0.84)" stroke-width="2.02"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></g></svg>
+      </button>
+      <button id="lockBtn" title="锁定（隐藏播放控制条）" aria-label="锁定">
+        <svg viewBox="0 0 24 24"><rect x="4.9" y="10.4" width="14.2" height="9.6" rx="2.6"/><path d="M8.2 10.4V7.9a3.8 3.8 0 0 1 7.6 0v2.5"/></svg>
+      </button>
+      <button id="closeBtn" title="关闭桌面歌词" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg>
+      </button>
+    </div>
+    <!-- 锁定后整个窗口真穿透，解锁入口由 Rust 侧独立的 lyrics-unlock 小窗接管，
+         按钮长在上面这三个控件的位置、图标变成开锁 -->
+  </div>
+  <script src="overlay.js"></script>
+</body>
+</html>

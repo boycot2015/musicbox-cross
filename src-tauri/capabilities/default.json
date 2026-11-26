@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "MusicBox 主窗口、桌面歌词窗口、锁定态解锁小窗",
+  "windows": ["main", "lyrics", "lyrics-unlock"],
+  "permissions": ["core:default"]
+}

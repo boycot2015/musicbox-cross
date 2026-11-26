@@ -1,0 +1,58 @@
+/* 锁定态专用的小浮窗：只装一个「解锁」按钮。
+   独立窗口的意义在于 mac 的 ignoresMouseEvents 只能整窗生效 ——
+   歌词窗口整体真穿透，这个 26×26 的小窗单独挂在右上角接管点击。
+
+   位置/尺寸故意跟歌词窗右上角那排控件对齐（24×24 + 1px 内边距），
+   视觉上就是同一颗按钮：未锁定是闭合的锁，锁定后变成开锁图标。
+   底色与 .tools button 保持一致，叠在白底网页上也读得清。 */
+
+html,
+body {
+  margin: 0;
+  /* 留 1px 内边距，否则圆角和外投影会被窗口边界裁掉 */
+  padding: 1px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#unlockBtn {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 7px;
+  background: rgba(18, 18, 22, 0.62);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+#unlockBtn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#unlockBtn:hover {
+  background: rgba(18, 18, 22, 0.82);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+#unlockBtn:active {
+  background: rgba(18, 18, 22, 0.9);
+}
