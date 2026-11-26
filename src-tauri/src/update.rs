@@ -242,35 +242,48 @@ fn parse_atom(xml: &str) -> Vec<Entry> {
 }
 
 fn html_to_text(html: &str) -> String {
+    // GitHub 的 atom 里正文是「转义过的 HTML」（&lt;p&gt;…）：
+    // 必须先还原实体再去标签，否则 &lt;li&gt; 会原样漏到界面上。
     let mut s = html
-        .replace("<br>", "\n")
-        .replace("<br/>", "\n")
-        .replace("<br />", "\n")
-        .replace("</p>", "\n")
-        .replace("</li>", "\n")
-        .replace("</h1>", "\n")
-        .replace("</h2>", "\n")
-        .replace("</h3>", "\n")
-        .replace("</h4>", "\n")
-        .replace("</div>", "\n");
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ");
+    // 标题前面补「## 」，renderer 会当小节标题排版，而不是普通条目
+    for n in 1..=6 {
+        let open = format!("<h{n}");
+        while let Some(i) = s.find(&open) {
+            let tail = &s[i + open.len()..];
+            let is_heading = tail.starts_with('>') || tail.starts_with(' ') || tail.starts_with('\t');
+            if !is_heading {
+                break;
+            }
+            match s[i..].find('>') {
+                Some(j) => s.replace_range(i..i + j + 1, "\n## "),
+                None => break,
+            }
+        }
+        s = s.replace(&format!("</h{n}>"), "\n");
+    }
+    for t in [
+        "<br>", "<br/>", "<br />", "</p>", "</li>", "</div>", "</ul>", "</ol>",
+    ] {
+        s = s.replace(t, "\n");
+    }
     // 去掉剩余所有标签
     while let Some(i) = s.find('<') {
         match s[i..].find('>') {
-            Some(j) => s.replace_range(i..i + j + 1, " "),
+            Some(j) => s.replace_range(i..i + j + 1, ""),
             None => {
                 s.truncate(i);
                 break;
             }
         }
     }
-    let s = s
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&");
+    // GitHub 会把正文里的 & 转义两层（&amp;amp;），所以这里还原两次
+    let s = s.replace("&amp;", "&").replace("&amp;", "&");
     s.lines()
         .map(|l| l.trim())
         .filter(|l| !l.is_empty())
@@ -380,4 +393,20 @@ pub fn reveal(path: &str) -> Result<(), String> {
         std::process::Command::new("xdg-open").arg(dir).spawn()
     };
     out.map(|_| ()).map_err(|e| format!("打开文件夹失败：{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::html_to_text;
+
+    #[test]
+    fn atom_html_unescaped_before_strip() {
+        let raw = "&lt;p&gt;MusicBox Cross 2.1.135&lt;/p&gt;\n&lt;h3&gt;本次更新&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;修复 A &amp;amp; B&lt;/li&gt;\n&lt;li&gt;新增 C&lt;/li&gt;\n&lt;/ul&gt;";
+        let out = html_to_text(raw);
+        println!("---\n{out}\n---");
+        assert!(!out.contains('<'), "不应残留标签：{out}");
+        assert!(out.contains("## 本次更新"), "标题要带小节标记：{out}");
+        assert!(out.contains("修复 A & B"), "实体要还原：{out}");
+        assert!(out.contains("新增 C"), "列表项要保留：{out}");
+    }
 }

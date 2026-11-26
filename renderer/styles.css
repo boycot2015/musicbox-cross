@@ -1456,4 +1456,10 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 5px; }
   color: var(--text); font-size: 12px;
 }
 .upd-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+/* 下载 / 打开网页两个按钮尺寸必须一致，否则一高一矮很难看 */
+.upd-actions .primary-btn,
+.upd-actions .ghost-btn {
+  height: 30px; padding: 0 14px; border-radius: 8px;
+  font-size: 12px; line-height: 1; display: inline-flex; align-items: center;
+}
 .upd-empty { font-size: 12px; color: var(--text-faint); text-align: center; padding: 18px 0; }
