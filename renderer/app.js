@@ -4371,7 +4371,10 @@ async function boot() {
    乱填一个仓库只会让人以为「检查更新坏了」。
    面板在没联网时用内置 CHANGELOG 兜底，所以「更新日志」永远点得开。 */
 const UPDATE_REPO_KEY = 'mb.updateRepo'
-let updateRepo = (localStorage.getItem(UPDATE_REPO_KEY) || '').trim()
+// 默认就指向项目的发布仓库：装好即可查更新，用户清空或改成别的仓库也照做
+const DEFAULT_UPDATE_REPO = 'boycot2015/musicbox-cross'
+const savedRepo = localStorage.getItem(UPDATE_REPO_KEY)
+let updateRepo = (savedRepo === null ? DEFAULT_UPDATE_REPO : savedRepo).trim()
 let updateReleases = null
 let updateChecking = false
 const updatePlatform = (() => {
