@@ -4366,15 +4366,9 @@ async function boot() {
 }
 
 /* ---------- 版本与更新 ----------
-   更新源是 GitHub Releases（owner/repo），存在 localStorage 里。
-   不给默认仓库：私有仓库或改了名字的情况只有用户自己知道，
-   乱填一个仓库只会让人以为「检查更新坏了」。
+   更新源就是本项目的 GitHub Releases，内置在包里，装好就能查，不用用户填。
    面板在没联网时用内置 CHANGELOG 兜底，所以「更新日志」永远点得开。 */
-const UPDATE_REPO_KEY = 'mb.updateRepo'
-// 默认就指向项目的发布仓库：装好即可查更新，用户清空或改成别的仓库也照做
-const DEFAULT_UPDATE_REPO = 'boycot2015/musicbox-cross'
-const savedRepo = localStorage.getItem(UPDATE_REPO_KEY)
-let updateRepo = (savedRepo === null ? DEFAULT_UPDATE_REPO : savedRepo).trim()
+const RELEASE_REPO = 'boycot2015/musicbox-cross'
 let updateReleases = null
 let updateChecking = false
 const updatePlatform = (() => {
@@ -4493,15 +4487,12 @@ function renderUpdates() {
   const hasNew = !!newest && !!cur && verCmp(newest, cur) > 0
   const sub = $('#updSub')
   if (sub) {
-    const remote = !!(updateReleases && updateReleases.length)
     sub.textContent =
-      (cur ? '当前版本 v' + cur : '') +
-      (hasNew ? ` · 最新 v${newest}` : '') +
-      (remote ? '' : ' · 未连接更新源，显示内置记录')
+      (cur ? '当前版本 v' + cur : '') + (hasNew ? ` · 最新 v${newest}` : '')
   }
   list.innerHTML = ''
   if (!entries.length) {
-    list.innerHTML = '<div class="upd-empty">还没有更新记录。填好更新源后点「检查更新」。</div>'
+    list.innerHTML = '<div class="upd-empty">还没有更新记录。</div>'
     return
   }
   entries.forEach((e) => {
@@ -4574,12 +4565,10 @@ function renderUpdates() {
   })
 }
 
-function openUpdate(mode, keepInput) {
+function openUpdate(mode) {
   const mask = $('#updateMask')
   if (!mask) return
   $('#updTitle').textContent = mode === 'check' ? '检查更新' : '更新日志'
-  // 已经手动输入过就别覆盖：点「检查更新」时会把输入框里的仓库直接拿来用
-  if (!keepInput) $('#updRepo').value = updateRepo
   mask.classList.add('open')
   renderUpdates()
 }
@@ -4607,22 +4596,11 @@ async function downloadAsset(asset, btn) {
 
 async function checkUpdates(manual) {
   if (updateChecking) return
-  // 优先用输入框里的内容：用户填完直接点检查，不应该被上次保存的值顶掉
-  const input = $('#updRepo')
-  const repo = ((input && input.value.trim()) || updateRepo || '').trim()
-  if (!repo) {
-    if (manual) {
-      openUpdate('check')
-      setTimeout(() => { const el = $('#updRepo'); if (el) el.focus() }, 60)
-      toast('先填更新源，比如 owner/repo')
-    }
-    return
-  }
-  if (manual) openUpdate('check', true)
+  if (manual) openUpdate('check')
   updateChecking = true
   setVerNote('正在检查更新…')
-  mb.log('[update] check ' + repo)
-  const r = await mb.updateCheck(repo)
+  mb.log('[update] check ' + RELEASE_REPO)
+  const r = await mb.updateCheck(RELEASE_REPO)
   mb.log('[update] result ok=' + r.ok + ' ' + (r.ok ? (r.data.releases || []).length + ' releases' : r.error))
   updateChecking = false
   if (!r.ok) {
@@ -4631,8 +4609,6 @@ async function checkUpdates(manual) {
     return
   }
   updateReleases = (r.data && r.data.releases) || []
-  updateRepo = repo
-  localStorage.setItem(UPDATE_REPO_KEY, repo)
   const cur = curVersion()
   const newest = updateReleases.length ? updateReleases[0].version : ''
   const hasNew = !!newest && !!cur && verCmp(newest, cur) > 0
@@ -4656,10 +4632,10 @@ function syncVerHint(hasNew, newest) {
 }
 
 function initUpdateUI() {
-  const repoInput = $('#updRepo')
-  if (repoInput) repoInput.value = updateRepo
-  // 配过更新源就静默查一次，晚 8 秒，别和首屏那批接口抢网络
-  if (updateRepo) setTimeout(() => checkUpdates(false), 8000)
+  const name = $('#updRepoName')
+  if (name) name.textContent = RELEASE_REPO
+  // 更新源内置，启动后静默查一次，晚 8 秒，别和首屏那批接口抢网络
+  setTimeout(() => checkUpdates(false), 8000)
 }
 
 $('#checkUpdateBtn').addEventListener('click', () => checkUpdates(true))
@@ -4668,17 +4644,6 @@ $('#updCheck').addEventListener('click', () => checkUpdates(true))
 $('#updClose').addEventListener('click', closeUpdate)
 $('#updateMask').addEventListener('click', (e) => {
   if (e.target === $('#updateMask')) closeUpdate()
-})
-$('#updSave').addEventListener('click', () => {
-  const v = $('#updRepo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '')
-  if (v && v.split('/').length !== 2) {
-    toast('格式要是 owner/repo')
-    return
-  }
-  updateRepo = v
-  localStorage.setItem(UPDATE_REPO_KEY, v)
-  toast(v ? '更新源已保存' : '更新源已清空')
-  if (v) checkUpdates(true)
 })
 
 boot()

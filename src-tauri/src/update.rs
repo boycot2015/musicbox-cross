@@ -21,13 +21,100 @@ struct Entry {
     notes: String,
 }
 
-fn client() -> Result<Client, String> {
-    Client::builder()
+fn client_with(proxy: Option<&str>) -> Result<Client, String> {
+    let mut b = Client::builder()
         .user_agent(UA)
         .timeout(Duration::from_secs(25))
-        .redirect(reqwest::redirect::Policy::limited(8))
-        .build()
-        .map_err(|e| format!("初始化网络客户端失败：{e}"))
+        .redirect(reqwest::redirect::Policy::limited(8));
+    match proxy {
+        Some(p) => {
+            let px = reqwest::Proxy::all(p).map_err(|e| format!("代理地址无效：{e}"))?;
+            b = b.proxy(px);
+        }
+        None => b = b.no_proxy(),
+    }
+    b.build().map_err(|e| format!("初始化网络客户端失败：{e}"))
+}
+
+/// 本机可用的代理，按优先级排：环境变量 → macOS 系统代理。
+/// reqwest 关掉默认特性后不会读系统代理，而这类桌面软件基本靠代理软件访问 github.com。
+fn candidates() -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = Vec::new();
+    for key in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Ok(v) = std::env::var(key) {
+            let v = v.trim().to_string();
+            if !v.is_empty() {
+                out.push(Some(v));
+                break;
+            }
+        }
+    }
+    if let Some(p) = system_proxy() {
+        if !out.iter().any(|x| x.as_deref() == Some(p.as_str())) {
+            out.push(Some(p));
+        }
+    }
+    out.push(None); // 兜底：直连
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn system_proxy() -> Option<String> {
+    let out = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let field = |key: &str| -> Option<String> {
+        let needle = format!("{key} :");
+        text.lines()
+            .find(|l| l.trim_start().starts_with(&needle))
+            .and_then(|l| l.split(':').nth(1))
+            .map(|v| v.trim().to_string())
+    };
+    for scheme in ["HTTPS", "HTTP"] {
+        if field(&format!("{scheme}Enable")).as_deref() != Some("1") {
+            continue;
+        }
+        match (
+            field(&format!("{scheme}Proxy")),
+            field(&format!("{scheme}Port")),
+        ) {
+            (Some(h), Some(p)) if !h.is_empty() && !p.is_empty() => {
+                return Some(format!("http://{h}:{p}"));
+            }
+            _ => continue,
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_proxy() -> Option<String> {
+    None
+}
+
+/// 依次尝试各个代理、最后直连，任一成功就返回。
+async fn get(url: &str, accept: Option<&str>) -> Result<reqwest::Response, String> {
+    let mut last = String::from("未知错误");
+    for cand in candidates() {
+        let client = match client_with(cand.as_deref()) {
+            Ok(c) => c,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        let mut req = client.get(url);
+        if let Some(a) = accept {
+            req = req.header("Accept", a);
+        }
+        match req.send().await {
+            Ok(r) => return Ok(r),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
 }
 
 pub async fn check(repo: &str) -> Result<Value, String> {
@@ -43,10 +130,7 @@ pub async fn check(repo: &str) -> Result<Value, String> {
     }
 
     let url = format!("https://github.com/{repo}/releases.atom");
-    let resp = client()?
-        .get(&url)
-        .header("Accept", "application/atom+xml, text/xml;q=0.9, */*;q=0.8")
-        .send()
+    let resp = get(&url, Some("application/atom+xml, text/xml;q=0.9, */*;q=0.8"))
         .await
         .map_err(|e| format!("连不上 GitHub：{e}"))?;
     let status = resp.status();
@@ -196,7 +280,7 @@ fn html_to_text(html: &str) -> String {
 
 async fn assets_for(repo: &str, tag: &str) -> Option<Vec<Value>> {
     let url = format!("https://github.com/{repo}/releases/expanded_assets/{tag}");
-    let resp = client().ok()?.get(&url).send().await.ok()?;
+    let resp = get(&url, None).await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -252,9 +336,7 @@ pub async fn download(url: &str, name: &str) -> Result<String, String> {
     let dir = downloads_dir()?;
     std::fs::create_dir_all(&dir).ok();
 
-    let resp = client()?
-        .get(url)
-        .send()
+    let resp = get(url, None)
         .await
         .map_err(|e| format!("下载失败：{e}"))?;
     let status = resp.status();
