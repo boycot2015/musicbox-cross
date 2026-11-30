@@ -1,7 +1,7 @@
 {
   "name": "musicbox-cross",
   "productName": "MusicBox Cross",
-  "version": "2.1.135",
+  "version": "2.1.138",
   "description": "MusicBox Cross — 跨平台网易云音乐播放器（Windows / Linux / macOS），Tauri 2 + Rust",
   "author": "boycot",
   "license": "MIT",

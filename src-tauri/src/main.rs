@@ -7,6 +7,7 @@ mod update;
 use netease::{Ne, Store};
 use serde::Serialize;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
@@ -122,33 +123,42 @@ async fn audio_prepare(app: AppHandle, id: u64, url: String) -> R<u64> {
             return Ok(meta.len());
         }
     }
+    // 上一轮失败留下的半截文件（.part）清掉，别让它占着名字
+    let _ = std::fs::remove_file(path.with_extension("part"));
     let ne = app.state::<App>().ne.clone();
-    let bytes = ne.fetch_audio(&url).await?;
-    if bytes.len() < 4096 {
-        return Err("音源内容异常".into());
-    }
-    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-    Ok(bytes.len() as u64)
+    #[cfg(debug_assertions)]
+    let ts = std::time::Instant::now();
+    let n = ne.fetch_audio_to(&url, &path).await?;
+    #[cfg(debug_assertions)]
+    println!("[audio] 下载完成 id={id} {n}B 用时{:?}", ts.elapsed());
+    Ok(n)
 }
 
 /// 分片读缓存文件，base64 回传。Tauri 的 IPC 对二进制只走 JSON，
 /// 一次甩 8MB 会把渲染进程顶爆，所以按 256KB 切片，前端拼回 Uint8Array。
+///
+/// 标成 async 的命令默认跑在主线程上，文件 IO 必须丢进 spawn_blocking，
+/// 否则一次 8MB 的读 + base64 会直接把窗口冻住（Linux 上尤其明显）。
 #[tauri::command]
 async fn audio_chunk(app: AppHandle, id: u64, offset: u64, size: Option<u32>) -> R<String> {
-    use base64::Engine as _;
     let path = audio_cache_dir(&app).join(format!("{id}.mp3"));
-    let mut file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
-    use std::io::{Read, Seek, SeekFrom};
-    let total = file.metadata().map_err(|e| e.to_string())?.len();
-    if offset >= total {
-        return Ok(String::new());
-    }
-    let want = size.unwrap_or(256 * 1024) as u64;
-    let len = want.min(total - offset);
-    let mut buf = vec![0u8; len as usize];
-    file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
-    file.read_exact(&mut buf).map_err(|e| e.to_string())?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(buf))
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine as _;
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let total = file.metadata().map_err(|e| e.to_string())?.len();
+        if offset >= total {
+            return Ok(String::new());
+        }
+        let want = size.unwrap_or(256 * 1024) as u64;
+        let len = want.min(total - offset);
+        let mut buf = vec![0u8; len as usize];
+        file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+        file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        Ok(base64::engine::general_purpose::STANDARD.encode(buf))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -396,6 +406,21 @@ const OVERLAY_LABEL: &str = "lyrics";
 // 锁定态专用的「解锁」小窗。mac 的 ignoresMouseEvents 只能整窗生效，
 // 想让歌词整体真穿透、又保留一个可点的解锁入口，只能把它拆成独立窗口。
 const UNLOCK_LABEL: &str = "lyrics-unlock";
+
+// ---------- 渲染进程存活探测 ----------
+// WebKitGTK 的 WebProcess 一旦崩掉（内存吃紧、媒体管线死锁…），窗口会变成一片白板，
+// 而宿主进程还活着、日志也停了 —— 用户只能看到白屏，什么线索都没有。
+// 前端每秒打一次心跳，这里超过阈值没收到就当渲染进程已经死了，重新导航一次把
+// WebProcess 拉起来。上限两次，避免真出问题时陷入重载循环。
+static LAST_BEAT: AtomicU64 = AtomicU64::new(0);
+static WEB_RESTARTS: AtomicU32 = AtomicU32::new(0);
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -781,14 +806,104 @@ fn open_url(url: String) -> R<()> {
     Ok(())
 }
 
+/// 有没有可用的音频输出设备。
+/// 无头虚拟机、容器、精简 Linux 上常常连 /dev/snd 都没有；这类环境里 GStreamer 原生
+/// 播放能靠虚拟 sink 走下去（声卡探测失败也不会卡），但 WebAudio 的 AudioContext 会直接
+/// 报 "Failed to start the audio device"，接进图里会把播放时钟一起拖停。
+/// 前端拿到 false 就彻底不碰 WebAudio。
 #[tauri::command]
-fn log_line(msg: String) {
+fn audio_output_available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::path::Path::new("/dev/snd").exists()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// 前端每秒一次的存活心跳，只用来更新上面的时间戳
+#[tauri::command]
+fn heartbeat() {
+    LAST_BEAT.store(now_secs(), Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn log_line(app: AppHandle, msg: String) {
     println!("[web] {msg}");
+    // 同时落盘。从桌面图标启动时进程的 stdout 是丢的，一旦出问题（比如窗口白板）
+    // 用户除了「白了」之外给不出任何线索 —— 有这份日志才能定位到具体哪一步。
+    if let Ok(dir) = app.path().app_log_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("web.log");
+        let too_big = std::fs::metadata(&path)
+            .map(|m| m.len() > 2 * 1024 * 1024)
+            .unwrap_or(false);
+        if too_big {
+            let _ = std::fs::rename(&path, dir.join("web.old.log"));
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            use std::io::Write as _;
+            let _ = writeln!(f, "{msg}");
+        }
+    }
 }
 
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
+            // WebKitGTK 的媒体播放走 GStreamer，DMABuf 分配器在不少 Linux 环境
+            // （无 GPU、虚拟机、远程桌面、部分 Mesa 驱动）上会卡住整条 pipeline：
+            // 表现就是「点了播放，窗口没反应，过很久才出声或者干脆死掉」。
+            // 这些开关必须赶在 webview 起来之前设进进程环境，晚了不生效。
+            #[cfg(target_os = "linux")]
+            {
+                // 关掉 DMABuf 直通，退回普通内存拷贝路径
+                std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+                // DMA-BUF 相关的第二个开关（老版本 WebKitGTK 只认这个）
+                std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+                // 不要动 GST_AUDIO_SINK：没有 /dev/snd 的环境里 autoaudiosink 依然能
+                // 通过 PipeWire / PulseAudio 的虚拟 sink 正常工作（实测 GstPulseSinkClock），
+                // 强指 fakesink 反而会把蓝牙耳机、网络音频这类输出一起掐掉。
+            }
+
+            // 渲染进程看门狗：心跳停了就重新导航一次，把白板救回来
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    let last = LAST_BEAT.load(Ordering::Relaxed);
+                    if last == 0 {
+                        continue; // 页面还没起来
+                    }
+                    let now = now_secs();
+                    // 45s 阈值给足余量：冷启动、大量封面解码、切歌高峰都不至于误判
+                    if now.saturating_sub(last) < 45 {
+                        continue;
+                    }
+                    let n = WEB_RESTARTS.fetch_add(1, Ordering::Relaxed);
+                    if n >= 2 {
+                        continue; // 已经救过两次，再循环没意义
+                    }
+                    println!("[web] 渲染进程已 {} 秒无心跳，尝试重新加载", now.saturating_sub(last));
+                    LAST_BEAT.store(now, Ordering::Relaxed);
+                    if let Some(w) = handle.get_webview_window("main") {
+                        // 用 reload() 而不是 navigate()：WebProcess 已经死掉时，
+                        // navigate 只是改地址，拨不动一个没有进程的 webview；
+                        // reload 会走 WebKit 自己的恢复路径，重新拉起一个进程。
+                        match w.reload() {
+                            Ok(_) => println!("[web] 已请求重新加载页面"),
+                            Err(e) => println!("[web] 重新加载失败: {e}"),
+                        }
+                    }
+                });
+            }
+
             let dir = app
                 .path()
                 .app_data_dir()
@@ -951,6 +1066,8 @@ fn main() {
             overlay_closed,
             overlay_available,
             log_line,
+            audio_output_available,
+            heartbeat,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MusicBox");

@@ -5,6 +5,20 @@ const $ = (s) => document.querySelector(s)
 const $$ = (s) => Array.from(document.querySelectorAll(s))
 const mb = window.mb
 
+// 未捕获异常先落盘再走。Linux 上窗口一旦白板，DevTools 也就跟着没了，
+// 只有 Rust 那边的 web.log 能说明是哪一行炸的。日志极小，不心疼。
+window.addEventListener('error', (e) => {
+  try {
+    mb.log(`[崩溃] ${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}:${e.colno}`)
+  } catch (_) {}
+})
+window.addEventListener('unhandledrejection', (e) => {
+  try {
+    const r = e.reason
+    mb.log(`[未处理拒绝] ${(r && (r.stack || r.message)) || r}`)
+  } catch (_) {}
+})
+
 const STORE_KEY = 'mb.state.v1'
 
 // 常见字体切换：state 里只存 key，CSS 栈单独查表。
@@ -48,7 +62,11 @@ const defaultState = {
   overlayFont: DEFAULT_FONT,
   lyricSize: 15,
   quality: 320000,
-  spectrum: true,
+  // 音谱默认关：实时频谱必须用 createMediaElementSource 接管 <audio>，
+  // 在部分 Linux（WebKitGTK + GStreamer）环境里会跟播放管线互锁，
+  // 表现为点播放后卡住甚至整窗白板。默认走原生播放管线，不碰 WebAudio。
+  spectrum: false,
+  specMigrated: false, // 一次性迁移标记，见 load()
   // barrageOn 只管开关，barrageCount 记「上次选了几条」。
   // 早前把 0 当成「关」写进 barrageCount，导致一按开关就把双条设置冲成单条
   barrageOn: true,
@@ -70,6 +88,7 @@ const defaultState = {
 let state = load()
 let audio = new Audio()
 let audioBlobUrl = null // 当前曲目的本地 blob 地址（同源，WebAudio 才认）
+let playWatchdog = null // 起播看门狗：超过 N 秒还没出声就摘掉 WebAudio 图重试
 let lyricsRenderer = null
 let barrage = null
 let profile = null
@@ -136,6 +155,13 @@ function load() {
     }
     s.uiFont = toFontKey(s.uiFont)
     s.overlayFont = toFontKey(s.overlayFont)
+    // 2.1.138 起音谱默认关闭。老配置里存着 true 的在这里一次性压成 false ——
+    // 早期版本默认就是开，等于所有老用户都被默认带进了 WebAudio 接管媒体元素的路径，
+    // 而卡死的正是这条路。之后用户在设置里手动打开会正常保存，不会被反复重置。
+    if (!s.specMigrated) {
+      s.spectrum = false
+      s.specMigrated = true
+    }
     return s
   } catch {
     return { ...defaultState }
@@ -156,6 +182,7 @@ function save() {
         lyricSize: state.lyricSize,
         quality: state.quality,
         spectrum: state.spectrum,
+        specMigrated: state.specMigrated,
         barrageOn: state.barrageOn,
         barrageCount: state.barrageCount,
         barrageSpeed: state.barrageSpeed,
@@ -532,11 +559,60 @@ function applySettingsUI() {
 // 音谱开关：设置抽屉里的「音谱」和歌词面板左上角那颗共用一套逻辑。
 // 面板收起 / 音谱关着时 canvas 的 clientWidth 是 0，重新打开必须再量一次，
 // 否则宽高属性还是 0，drawSpectrum 会一直空转着 return。
+//
+// 关 → 开：现场把当前元素接进 WebAudio 图。setSpectrum 一定跑在点击回调里，
+// 属于同步手势，正好是建 / 唤醒 AudioContext 唯一可靠的时机。
+// 开 → 关：媒体元素一旦被 MediaElementAudioSourceNode 接管，disconnect 也不会把声音
+// 还给默认输出（规范行为），只能换一个新元素用同一个 blob 续播，否则会一直静音。
 function setSpectrum(on) {
+  if (on && audioDeviceDead) {
+    toast('系统没有可用的音频输出设备，无法开启实时音谱')
+    return
+  }
   state.spectrum = !!on
   save()
   applySettingsUI()
-  if (state.spectrum) requestAnimationFrame(() => resizeSpectrum())
+  if (state.spectrum) {
+    requestAnimationFrame(() => resizeSpectrum())
+    // 先等上下文真的跑起来，再接管媒体元素。顺序反了就是白板的成因：
+    // 拿一个 suspended 的上下文去接 <audio>，管线会等一个永远不会来的音频时钟。
+    ensureAudioContext().then((ok) => {
+      if (!ok || !state.spectrum || audioDeviceDead) return
+      if (!audioBlobUrl) return
+      attachAnalyser()
+    })
+    return
+  }
+  // 关掉音谱：只要真的碰过 WebAudio 就得收拾。
+  // 注意判断 audioSrcNode 而不只是 analyser —— 万一当时 source 建成了、analyser 没建成，
+  // 元素同样已被接管，光看 analyser 会漏掉这种情况。
+  if (!analyser && !audioSrcNode) return
+  const wasPlaying = !audio.paused
+  const at = audio.currentTime || 0
+  detachGraph()
+  if (!audioBlobUrl) return
+  const url = audioBlobUrl
+  const el = new Audio()
+  el.volume = state.volume
+  bindAudio(el)
+  try {
+    audio.pause()
+  } catch (_) {}
+  audio = el
+  el.src = url
+  if (at > 0 && isFinite(at)) {
+    // 媒体还没解析出来时设 currentTime 会被忽略，等元数据到了再定位
+    el.addEventListener(
+      'loadedmetadata',
+      () => {
+        try {
+          el.currentTime = at
+        } catch (_) {}
+      },
+      { once: true }
+    )
+  }
+  if (wasPlaying) el.play().catch(() => {})
 }
 
 // 播放模式用线性图标，状态靠图标形状和 title 区分，不再往播放条里塞文字
@@ -2580,34 +2656,112 @@ let specPhase = 0
 // 真实频谱：<audio> 接进 WebAudio，AnalyserNode 拿 FFT 数据，竖条才是真波形而不是算出来的
 let audioCtx = null
 let analyser = null
+let audioSrcNode = null
 let freqData = null
 let specBars = null
 let webAudioTried = false
 let webAudioOk = false
+// 音频输出设备是否已经确认不可用（无声卡 / 音频服务没跑）。
+// 一旦确认为 true，就不再尝试任何 WebAudio 接线 —— 接进一个起不来的 AudioContext，
+// 媒体元素的时钟和声音会一起卡住，严重时把整个渲染进程拖死。
+let audioDeviceDead = false
 
 // 把 <audio> 接进 WebAudio 取 FFT。只在 src 指向本地 blob（同源）时调用：
 // 跨域直链一旦接进图里，WebKit 会按“污染源”处理 —— 声音变没、频谱全是 0。
+//
+// 一个 MediaElementAudioSourceNode 只能建一次：同一个元素第二次 createMediaElementSource
+// 会直接抛 InvalidStateError。所以用 audioSrcNode 记住当前接的是哪个元素，
+// 只有元素真的换了（resetPlainAudio）才重建。
 function attachAnalyser() {
-  if (!audioCtx || analyser || !audioBlobUrl) return false
-  try {
-    const src = audioCtx.createMediaElementSource(audio)
-    analyser = audioCtx.createAnalyser()
-    analyser.fftSize = 2048 // 分辨率 ~21Hz，低频段才不至于几根条共用一个 bin
-    analyser.smoothingTimeConstant = 0.58
-    src.connect(analyser)
-    analyser.connect(audioCtx.destination)
-    freqData = new Uint8Array(analyser.frequencyBinCount)
-    webAudioOk = true
-    mb.log('webaudio: 已接入实时频谱')
-    return true
-  } catch (e) {
-    mb.log('webaudio 接入失败 ' + e.message)
-    return false
+  // 音谱没开就彻底不碰 WebAudio：不建 source 节点、不接图。
+  // 播放完全走原生媒体管线，这条路上不存在「图与管线互锁」的可能。
+  if (!state.spectrum) return false
+  // 设备已经确认起不来：接进去只会让时钟一起停住
+  if (audioDeviceDead) return false
+  if (!audioCtx) return false
+  // 只有真正 running 的上下文才能接管媒体元素。
+  // 这一条是整个修复的关键：suspended（尤其是 resume 失败、底层设备打不开）的上下文
+  // 一旦把 <audio> 接进去，媒体管线会等一个永远不来的音频时钟，play() 就此挂住，
+  // 渲染进程跟着卡死，表现就是「点播放整个窗口变白」。
+  if (audioCtx.state !== 'running') return false
+  if (!analyser) {
+    try {
+      const src = audioCtx.createMediaElementSource(audio)
+      audioSrcNode = src
+      analyser = audioCtx.createAnalyser()
+      analyser.fftSize = 2048 // 分辨率 ~21Hz，低频段才不至于几根条共用一个 bin
+      analyser.smoothingTimeConstant = 0.58
+      src.connect(analyser)
+      analyser.connect(audioCtx.destination)
+      freqData = new Uint8Array(analyser.frequencyBinCount)
+      webAudioOk = true
+      mb.log('webaudio: 已接入实时频谱')
+      return true
+    } catch (e) {
+      mb.log('webaudio 接入失败 ' + e.message)
+      return false
+    }
   }
+  return true
+}
+
+// 设备起不来时只处理一次：关掉音谱、摘图、给用户一句人话
+function markAudioDeviceDead(reason) {
+  if (audioDeviceDead) return
+  audioDeviceDead = true
+  mb.log('音频设备不可用，切换到无声模式：' + reason)
+  const wasOn = Boolean(state.spectrum)
+  if (wasOn) setSpectrum(false)
+  toast(
+    wasOn
+      ? '系统没有可用的音频输出设备，已关闭实时音谱'
+      : '系统没有可用的音频输出设备，播放只有画面'
+  )
+}
+
+// 建 / 唤醒 AudioContext。只允许在同步用户手势里调用（点击），否则会一直 suspended。
+// 返回 Promise<boolean>：只有上下文**真的 running** 才给 true。
+// 调用方必须等到 true 再去 attachAnalyser —— 否则会拿着一个开不起来的上下文去接管
+// 媒体元素，把播放时钟一起拖死（见 attachAnalyser 里的说明）。
+function ensureAudioContext() {
+  if (!state.spectrum) return Promise.resolve(false)
+  if (audioDeviceDead) return Promise.resolve(false)
+  if (!audioCtx) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (!AC) {
+        markAudioDeviceDead('浏览器不支持 WebAudio')
+        return Promise.resolve(false)
+      }
+      audioCtx = new AC()
+      mb.log('webaudio: context 已建立 state=' + audioCtx.state)
+    } catch (e) {
+      mb.log('webaudio 建立失败 ' + e.message)
+      markAudioDeviceDead(e && e.message ? e.message : String(e))
+      return Promise.resolve(false)
+    }
+  }
+  if (audioCtx.state === 'running') return Promise.resolve(true)
+  return audioCtx.resume().then(
+    () => {
+      mb.log('webaudio: resumed ' + audioCtx.state)
+      if (audioCtx.state !== 'running') {
+        markAudioDeviceDead('context 未能进入 running')
+        return false
+      }
+      return true
+    },
+    (e) => {
+      mb.log('webaudio: resume 失败 ' + e)
+      markAudioDeviceDead(e && e.message ? e.message : String(e))
+      return false
+    }
+  )
 }
 
 // 上下文可能在首次点击时已经建好，这里只负责把上下文唤醒
 function ensureAudioRunning() {
+  if (!state.spectrum || audioDeviceDead) return false
   if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {})
   return webAudioOk
 }
@@ -2642,6 +2796,31 @@ function hexAlpha(color, alpha) {
 const SPEC_FMIN = 1000
 const SPEC_FMAX = 8000
 
+// 分位数近似：值域 [0, ~2]（补了 tilt 之后可能略超 1），64 个桶够用且无分配。
+// 每帧都跑，不能有垃圾产生 —— 否则 GC 一抖，音谱和进度条会一起卡一下。
+const SPEC_BUCKETS = 64
+const specHist = new Uint16Array(SPEC_BUCKETS)
+function quantileOf(arr, q) {
+  specHist.fill(0)
+  let maxV = 0
+  for (let i = 0; i < arr.length; i++) if (arr[i] > maxV) maxV = arr[i]
+  if (maxV <= 0) return 0
+  const scale = (SPEC_BUCKETS - 1) / maxV
+  for (let i = 0; i < arr.length; i++) {
+    let b = (arr[i] * scale) | 0
+    if (b < 0) b = 0
+    else if (b > SPEC_BUCKETS - 1) b = SPEC_BUCKETS - 1
+    specHist[b]++
+  }
+  const target = arr.length * q
+  let acc = 0
+  for (let b = 0; b < SPEC_BUCKETS; b++) {
+    acc += specHist[b]
+    if (acc >= target) return (b / (SPEC_BUCKETS - 1)) * maxV
+  }
+  return maxV
+}
+
 function computeBars(n, playing) {
   if (!specBars || specBars.length !== n) specBars = new Float32Array(n)
 
@@ -2675,9 +2854,12 @@ function computeBars(n, playing) {
     // 直接画出来整排一样高、等于没采样。按本帧 3/97 分位把这段铺满高度差，
     // 每根条才落在一段有信息量的区间里。下限取 3 分位（不是 8）：
     // 取高了低频那段整片压到 0.08，看着就是一排等高的死条；gamma 0.55 再把弱频段抬起来。
-    const sorted = Array.from(sm).sort((a, b) => a - b)
-    const lo = sorted[Math.floor(sorted.length * 0.03)] || 0.45
-    const hi = sorted[Math.floor(sorted.length * 0.97)] || 1
+    //
+    // 分位数改用 64 桶直方图近似，不再每帧 Array.from(...).sort()：
+    // 每帧排序 200 个元素外加一次数组分配，在软件渲染的 Linux 上跟 canvas 绘制叠起来
+    // 会吃掉相当一部分帧预算，切歌那一瞬直接顶到掉帧。直方图是 O(n)，无分配。
+    const lo = quantileOf(sm, 0.03) || 0.45
+    const hi = quantileOf(sm, 0.97) || 1
     const span = Math.max(0.1, hi - lo)
     // 整体高度跟着响度走：安静段落整排矮下去，而不是被拉满
     const loud = Math.min(1, Math.max(0.45, (hi - 0.4) / 0.26))
@@ -2905,19 +3087,21 @@ async function playFrom(tracks, index) {
   playCurrent()
 }
 
-// 立刻停掉当前这首：切歌后新歌要等 Rust 下载完才能播，这几秒不能还在放上一首
+// 立刻停掉当前这首：切歌后新歌要等 Rust 下载完才能播，这几秒不能还在放上一首。
+//
+// 这里只做 pause()，绝不碰 src。两个原因：
+//   1) `removeAttribute('src') + load()` 会让 WebKitGTK 背后的 GStreamer 在主线程同步
+//      把整条 pipeline 拆到 NULL —— 要等所有 sink 线程收尾。切歌时上一首往往还在填缓冲，
+//      两边互等，窗口直接僵住。
+//   2) 换成 data: 空音频同样要拆一次管线，而且本工程的 CSP 是 `media-src https: blob:`，
+//      data: 不在白名单里，一赋值就被拦，白跑一次注定失败的加载。
+// pause() 已经让声音停干净了；等新歌 blob 就绪时一次性替换 src，过渡最平滑。
+// 旧的 blob URL 也先留着 —— src 还指着它，提前 revoke 会让元素直接报错。
 function stopAudio() {
+  clearPlayWatchdog()
   try {
     audio.pause()
   } catch (_) {}
-  audio.removeAttribute('src')
-  try {
-    audio.load() // 不带 src 的 load() 等于把媒体管线清空，不会触发 error
-  } catch (_) {}
-  if (audioBlobUrl) {
-    URL.revokeObjectURL(audioBlobUrl)
-    audioBlobUrl = null
-  }
   delete audio.dataset.resumeAt
   audio._wasPlaying = false
   $('#progressFill').style.width = '0%'
@@ -2993,7 +3177,14 @@ function playCurrent() {
         4: '音频无法加载（地址被拦或已失效）',
       }
       const code = audio.error ? audio.error.code : 0
-      toast('播放失败：' + (map[code] || (err && err.message) || '未知错误'))
+      clearPlayWatchdog()
+      // 只有设备确实起不来、且错误码指向「源不支持 / 没报错」时才归因到设备。
+      // 否则网络、解码失败会被误报成「没有音频设备」，反而更难查。
+      if (audioDeviceDead && (code === 0 || code === 4)) {
+        toast('系统没有可用的音频输出设备，无法播放声音')
+      } else {
+        toast('播放失败：' + (map[code] || (err && err.message) || '未知错误'))
+      }
       mb.log(`audio error code=${code} msg=${err && err.message} src=${d.url.slice(0, 60)}`)
       $('#npCover').classList.remove('spin')
       setTrackLoading(false)
@@ -3001,7 +3192,7 @@ function playCurrent() {
 
     // 音频走 Rust 抓整首 → blob 再播放。原因：跨域直链接进 WebAudio 会被判污染，
     // 声音没了、频谱还全是 0；blob 是同源，AnalyserNode 才拿得到真数据。
-    loadTrackBlob(track.id, d.url)
+    loadTrackBlob(track.id, d.url, token)
       .then((blobUrl) => {
         // 下载期间已经切歌了：这个 blob 没人要，得自己回收，否则一直占内存
         if (token !== playToken) {
@@ -3009,12 +3200,21 @@ function playCurrent() {
           return
         }
         if (!blobUrl) throw new Error('音频数据为空')
-        if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl)
+        // 旧 blob 先记着，等新 src 生效后再延迟回收：
+        // 立刻 revoke 会让还挂在元素上的旧资源报错，甚至打断 GStreamer 的收尾。
+        const prevUrl = audioBlobUrl
         audioBlobUrl = blobUrl
         resetSpectrumSampling()
-        audio.src = blobUrl
+        // 顺序：先把 <audio> 接进 WebAudio 图，再给 src、再 play。
+        // 反过来（先 src + play 再 createMediaElementSource）会让元素先接到默认输出，
+        // 等再接进图时 WebKitGTK 要把已经在跑的管道拆了重连 —— 声音断一下，有时整条管线停住。
         attachAnalyser()
-        if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {})
+        audio.src = blobUrl
+        if (prevUrl) setTimeout(() => URL.revokeObjectURL(prevUrl), 8000)
+        if (state.spectrum && !audioDeviceDead && audioCtx && audioCtx.state !== 'running') {
+          audioCtx.resume().catch(() => {})
+        }
+        armPlayWatchdog(token, blobUrl)
         audio.play().catch(fail)
       })
       .catch((err) => {
@@ -3026,30 +3226,54 @@ function playCurrent() {
         audio.src = d.url
         const at = Number(audio.dataset.resumeAt || 0)
         if (at > 0) audio.currentTime = at
+        armPlayWatchdog(token, d.url)
         audio.play().catch(fail)
       })
   })
 }
 
 // 取整首歌：Rust 负责下载 + 落盘缓存，前端按 256KB 分片要，拼成 Uint8Array 再做 blob。
-// 不走一次性大二进制是因为 Tauri IPC 对二进制只走 JSON，8MB 变数字数组会把渲染进程顶爆。
+//
+// 为什么必须分片而不能一次要完：Tauri 的 IPC 返回值只能走 JSON 里的一条字符串。
+// 整首 8MB 会变成 11MB base64 —— 前端要 JSON.parse 一遍、atob 一遍、再逐字节写进
+// Uint8Array 八百多万次，全部压在主线程。ARM 设备上能连着堵好几秒，而 WebKit 的
+// WebProcess 长时间不应答 UI 进程就会被杀掉，用户看到的就是「点了播放直接白板」。
+// 分片把同样的总量拆到几十次事件循环里，每次只堵几十毫秒，进程不会被判死。
 const CHUNK = 256 * 1024
-async function loadTrackBlob(id, url) {
+// 防御：异常大的缓存文件（坏文件 / 下错内容）直接判失败，不去分配几十 MB
+const MAX_AUDIO_BYTES = 96 * 1024 * 1024
+
+// 把一片 base64 解到 out 的指定偏移，返回实际写入字节数
+function b64ToBytes(b64, out, off, max) {
+  const bin = atob(b64)
+  const n = Math.min(bin.length, max)
+  for (let i = 0; i < n; i++) out[off + i] = bin.charCodeAt(i)
+  return n
+}
+
+async function loadTrackBlob(id, url, token) {
   const prep = await mb.audioPrepare(id, url)
   if (!prep.ok) throw new Error(prep.error || '音频下载失败')
   const total = Number(prep.data) || 0
   if (!total) throw new Error('音频数据为空')
+  if (total > MAX_AUDIO_BYTES) throw new Error('音频体积异常，已放弃加载')
+
   const out = new Uint8Array(total)
   let off = 0
   while (off < total) {
+    // 下载这几秒里用户可能已经换歌了：剩下的往返没必要再打
+    if (token !== playToken) throw new Error('已切换歌曲')
     const r = await mb.audioChunk(id, off, CHUNK)
-    if (!r.ok || !r.data) throw new Error(r.error || '音频分片读取失败')
-    const bin = atob(r.data)
-    if (!bin.length) break
-    const take = Math.min(bin.length, total - off)
-    for (let i = 0; i < take; i++) out[off + i] = bin.charCodeAt(i)
+    if (!r.ok || r.data === undefined) throw new Error(r.error || '音频分片读取失败')
+    if (!r.data) break
+    const take = b64ToBytes(r.data, out, off, total - off)
+    if (!take) break
     off += take
+    // 显式让出一轮宏任务：invoke 的 promise 在某些路径上是微任务，光靠 await 不能保证
+    // 画面有机会重绘。这里给一帧的机会，加载中动画才不至于冻住。
+    await new Promise((r) => setTimeout(r, 0))
   }
+
   if (off < 4096) throw new Error('音频数据不完整')
   mb.log(`audio blob ${off}/${total}B`)
   return URL.createObjectURL(new Blob([out.subarray(0, off)], { type: 'audio/mpeg' }))
@@ -3058,16 +3282,24 @@ async function loadTrackBlob(id, url) {
 // 事件绑成函数：万一要换掉 <audio> 元素（比如从 WebAudio 图里退出来）能重新绑一遍
 function bindAudio(el) {
   el.addEventListener('loadedmetadata', () => {
+    // 时长拿不到（0）时不覆盖接口给的时长
+    if (!el.duration || !isFinite(el.duration)) return
     $('#durTime').textContent = fmtTime(el.duration)
   })
   el.addEventListener('ended', () => nextTrack())
   el.addEventListener('play', () => {
     renderPlayIcon()
-    if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {})
+    if (state.spectrum && !audioDeviceDead && audioCtx && audioCtx.state !== 'running') {
+      audioCtx.resume().catch(() => {})
+    }
   })
   // 真出声了才收掉加载态：'play' 只是「想放」，blob 还没解出来时它照样会触发，
   // 拿它收转圈会出现「转圈没了但仍然没声音」的空窗
   el.addEventListener('playing', () => {
+    // 真的出声了，看门狗可以撤了
+    clearPlayWatchdog()
+    // 这条是排查「点了没反应」时最关键的一行：有它就说明解码和管线都通了
+    mb.log(`audio playing t=${(el.currentTime || 0).toFixed(2)}`)
     setTrackLoading(false)
     $('#npCover').classList.add('spin')
   })
@@ -3082,25 +3314,101 @@ function bindAudio(el) {
 }
 bindAudio(audio)
 
+// 存活心跳：WebKitGTK 的渲染进程崩掉后窗口会变成白板，宿主进程却还活着。
+// 每秒报到一次，Rust 侧 45s 收不到就重新导航把 WebProcess 拉起来。
+// 用 setTimeout 串行而不是 setInterval —— 主线程被堵住时心跳必须跟着停，
+// 这样「卡死」才会被识别出来；setInterval 会把积压的回调在恢复后一口气全发出去。
+;(function beat() {
+  if (mb.heartbeat) mb.heartbeat()
+  setTimeout(beat, 1000)
+})()
+
+// 启动先问一次有没有音频输出设备。无头虚拟机 / 容器 / 精简系统上常常没有，
+// 这种环境里「点了播放没反应」很容易被当成卡死。确认没有就彻底不碰 WebAudio。
+// 原生播放不受影响：GStreamer 在无声卡时会退到虚拟 sink，进度 / 歌词照常走。
+if (mb.audioOutputAvailable) {
+  mb.audioOutputAvailable().then((r) => {
+    if (!r || !r.ok) return
+    if (r.data !== false) return
+    audioDeviceDead = true
+    mb.log('系统没有音频输出设备，本次运行不启用 WebAudio')
+    if (state.spectrum) {
+      state.spectrum = false
+      save()
+      applySettingsUI()
+    }
+  })
+}
+
 // 退回普通播放：媒体源已接进 WebAudio 却拿不到本地 blob 时，只能换一个新元素，
 // 否则跨域直链在 WebAudio 里会静音。换完音谱走模拟波形。
-function resetPlainAudio() {
-  if (!analyser) return
-  const at = audio.currentTime
-  const wasPlaying = !audio.paused
-  const el = new Audio()
-  el.volume = state.volume
-  bindAudio(el)
-  audio = el
+//
+// 关键点：`<audio>` 一旦被 createMediaElementSource 接管，它的输出就永久改走 WebAudio 图，
+// 单纯 disconnect 节点**不会**把声音还给默认输出（这是规范行为，不是 WebKit 的 bug）。
+// 所以要恢复直连只能换元素。keepBlob=true 时保留当前 blob URL（超时重播要用）。
+function detachGraph() {
+  try {
+    if (audioSrcNode) audioSrcNode.disconnect()
+  } catch (_) {}
+  try {
+    if (analyser) analyser.disconnect()
+  } catch (_) {}
+  audioSrcNode = null
   analyser = null
   freqData = null
   webAudioOk = false
-  if (audioBlobUrl) {
+}
+
+function resetPlainAudio(keepBlob) {
+  if (!analyser && !audioSrcNode) return
+  const at = audio.currentTime
+  const wasPlaying = !audio.paused
+  detachGraph()
+  const el = new Audio()
+  el.volume = state.volume
+  bindAudio(el)
+  try {
+    audio.pause()
+  } catch (_) {}
+  // 刻意不 removeAttribute('src')：这个元素已经 disconnect、马上要被丢掉，
+  // 再让 GStreamer 拆一次管线只是白白在主线程上等一轮收尾。
+  audio = el
+  if (!keepBlob && audioBlobUrl) {
     URL.revokeObjectURL(audioBlobUrl)
     audioBlobUrl = null
   }
   audio.dataset.resumeAt = String(at)
   if (wasPlaying) audio._wasPlaying = true
+}
+
+// 起播看门狗：WebAudio 图和 GStreamer 在某些 Linux 环境里会互相卡住 ——
+// 元素 load 完了、时间也在走，但一声不出，加载转圈永远转下去。
+// 这种时候不该让用户干等：超时就把图摘掉，换元素用同一个 blob 重播（放弃实时频谱）。
+// 只在「还没出过声」时动手，正常播放时会被 'playing' 事件按时清掉。
+function clearPlayWatchdog() {
+  if (playWatchdog) {
+    clearTimeout(playWatchdog)
+    playWatchdog = null
+  }
+}
+
+function armPlayWatchdog(token, url) {
+  clearPlayWatchdog()
+  playWatchdog = setTimeout(() => {
+    playWatchdog = null
+    if (token !== playToken || !trackLoading) return
+    mb.log('起播超时（9s 未出声），摘掉 WebAudio 图重试')
+    const at = audio.currentTime || 0
+    resetPlainAudio(true)
+    if (!audioBlobUrl) return
+    audio.src = url
+    if (at > 0 && isFinite(at)) audio.currentTime = at
+    audio.play().catch((err) => {
+      mb.log('重试仍失败 ' + (err && err.message))
+      setTrackLoading(false)
+      toast('播放失败，可以试试下一首')
+    })
+  }, 9000)
 }
 
 function tickLoop() {
@@ -3197,28 +3505,15 @@ $('#queueBtn').addEventListener('click', () => setQueueOpen(!queueIsOpen()))
 $('#lyricsBtn').addEventListener('click', () => setOverlay(!state.overlay))
 $('#closeQueue').addEventListener('click', () => setQueueOpen(false))
 
-// 第一次点击就把 AudioContext 建起来并 resume —— 只有同步的用户手势能唤醒它。
-// （放在 playCurrent 的 Promise 链里建，上下文会一直是 suspended，频谱和声音都没有）
+// 只有在用户开了音谱时，第一次点击才需要把 AudioContext 建起来并 resume ——
+// 只有同步的用户手势能唤醒它。（放在 playCurrent 的 Promise 链里建，上下文会一直
+// suspended，频谱和声音都没有）
+// 音谱默认关，这条路径平时根本不执行：不建上下文，也就不会去碰音频设备。
 document.addEventListener(
   'click',
   () => {
-    if (!audioCtx) {
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext
-        if (AC) {
-          audioCtx = new AC()
-          mb.log('webaudio: context 已建立 state=' + audioCtx.state)
-        }
-      } catch (e) {
-        mb.log('webaudio 建立失败 ' + e.message)
-      }
-    }
-    if (audioCtx && audioCtx.state !== 'running') {
-      audioCtx.resume().then(
-        () => mb.log('webaudio: resumed ' + audioCtx.state),
-        (e) => mb.log('webaudio: resume 失败 ' + e)
-      )
-    }
+    if (!state.spectrum) return
+    ensureAudioContext()
   },
   true
 )

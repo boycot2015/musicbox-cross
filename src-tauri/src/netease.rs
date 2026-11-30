@@ -433,20 +433,51 @@ impl Ne {
 
     /// 把整首音频拉下来（服务端请求，没有浏览器的跨域限制）。
     /// 前端拿到字节后转成 blob URL 再播放：同源媒体才能接 WebAudio 取真实频谱。
-    pub async fn fetch_audio(&self, url: &str) -> Result<Vec<u8>, String> {
-        let resp = self
-            .http
-            .get(url)
-            .header("Referer", "https://music.163.com/")
-            .timeout(std::time::Duration::from_secs(180))
-            .send()
-            .await
-            .map_err(|e| format!("下载音频失败: {e}"))?;
-        if !resp.status().is_success() {
-            return Err(format!("音源返回 HTTP {}", resp.status().as_u16()));
+    ///
+    /// 流式落盘 + 整体超时：老版本 `resp.bytes()` 是「先攒完再一次性拿到」，
+    /// 一首 10MB 的歌要等全部下载完才有第一块数据，前端那几秒完全是白等；
+    /// 而且 reqwest 的 `timeout` 只管单次读写，源站一点点往外挤字节时能一直挂着不返回。
+    /// 现在边收边写，再套一层总时长上限，卡住就干净地失败（前端会回退直连播放）。
+    pub async fn fetch_audio_to(&self, url: &str, dest: &std::path::Path) -> Result<u64, String> {
+        use std::io::Write;
+        let deadline = std::time::Duration::from_secs(90);
+        let fut = async {
+            let resp = self
+                .http
+                .get(url)
+                .header("Referer", "https://music.163.com/")
+                .timeout(std::time::Duration::from_secs(60))
+                .send()
+                .await
+                .map_err(|e| format!("下载音频失败: {e}"))?;
+            if !resp.status().is_success() {
+                return Err(format!("音源返回 HTTP {}", resp.status().as_u16()));
+            }
+            // 先写临时文件，收完整了再改名，避免半截文件被当成有效缓存
+            let tmp = dest.with_extension("part");
+            let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+            let mut resp = resp;
+            let mut total: u64 = 0;
+            while let Some(chunk) = resp.chunk().await.map_err(|e| format!("读取音频失败: {e}"))? {
+                if chunk.is_empty() {
+                    continue;
+                }
+                f.write_all(&chunk).map_err(|e| e.to_string())?;
+                total += chunk.len() as u64;
+            }
+            f.flush().map_err(|e| e.to_string())?;
+            drop(f);
+            if total < 4096 {
+                let _ = std::fs::remove_file(&tmp);
+                return Err("音源内容异常".into());
+            }
+            std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
+            Ok(total)
+        };
+        match tokio::time::timeout(deadline, fut).await {
+            Ok(r) => r,
+            Err(_) => Err("下载音频超时".into()),
         }
-        let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-        Ok(bytes.to_vec())
     }
 
     pub async fn lyric(&self, id: u64) -> Result<Value, String> {

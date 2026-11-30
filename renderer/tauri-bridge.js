@@ -122,7 +122,9 @@
     updateDownload: (url, name) => call('update_download', { url, name }),
     revealPath: (path) => call('reveal_path', { path }),
     songUrl: (id, br) => call('ne_song_url', { id, br: br || 320000 }),
-    // 音频分片：Rust 把整首缓存到本地，前端按 256KB 取 base64 拼成 blob
+    // 音频分片：Rust 把整首缓存到本地，前端按 256KB 取 base64 拼成 blob。
+    // 不要改成「一次性取整首」：整首 base64 是 10MB 级字符串，前端光解析就堵死主线程，
+    // WebKit 的 WebProcess 长时间不应答会被杀掉，表现为点播放直接白板。
     audioPrepare: (id, url) => call('audio_prepare', { id, url }),
     audioChunk: (id, offset, size) => call('audio_chunk', { id, offset, size }),
     lyric: (id) => call('ne_lyric', { id }),
@@ -157,5 +159,9 @@
     overlaySend: (payload) => call('overlay_send', { payload }),
     overlayLock: (locked) => call('overlay_lock', { locked }),
     log: (msg) => call('log_line', { msg: String(msg) }),
+    // 存活心跳：主线程卡死或渲染进程崩掉时心跳会停，Rust 侧据此重载页面救回白板
+    heartbeat: () => call('heartbeat'),
+    // 系统是否有可用的音频输出设备（无头虚拟机 / 容器上通常没有）
+    audioOutputAvailable: () => call('audio_output_available'),
   }
 })()
