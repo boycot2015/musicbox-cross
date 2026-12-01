@@ -1,6 +1,6 @@
 [package]
 name = "musicbox"
-version = "2.1.139"
+version = "2.1.140"
 description = "MusicBox — 跨平台网易云音乐播放器"
 authors = ["boycot"]
 edition = "2021"

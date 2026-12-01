@@ -422,6 +422,107 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// 系统整体内存压力：/proc/pressure/memory 里 some avg10 的百分比。
+/// 拿不到（老内核没开 PSI）就返回 None，看门狗按「无压力」处理。
+fn mem_pressure_avg10() -> Option<f64> {
+    let s = std::fs::read_to_string("/proc/pressure/memory").ok()?;
+    let line = s.lines().find(|l| l.starts_with("some"))?;
+    line.split("avg10=")
+        .nth(1)?
+        .split_whitespace()
+        .next()?
+        .parse::<f64>()
+        .ok()
+}
+
+/// 进程名是否像一个 WebKit 渲染进程。
+/// /proc/<pid>/comm 最多 15 个字符，所以真实值是 "WebKitWebProces"（被截断），
+/// 不同版本还有 "WebKitWebProcess"、Flatpak 下带前缀的写法，一律按前缀认。
+fn looks_like_web_process(comm: &str) -> bool {
+    let c = comm.trim();
+    c.starts_with("WebKitWebPro") || c.contains("WebKitWebProcess")
+}
+
+/// 读某个进程的直接子进程（靠 /proc/<pid>/task/<pid>/children）。
+#[cfg(target_os = "linux")]
+fn child_pids(pid: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    if let Ok(s) = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")) {
+        for t in s.split_whitespace() {
+            if let Ok(p) = t.parse::<u32>() {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn proc_cgroup(pid: u32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()
+}
+
+/// 我们自己的渲染进程还在不在。
+///
+/// 光看「渲染进程无响应」就 reload 是错的：内存吃紧时整机都在换页，
+/// 渲染进程只是被冻住几秒到几十秒，reload 反而要重新解码一遍页面和封面，
+/// 把内存压力推得更高（实测 reload 之后 4 秒，systemd-oomd 就把
+/// WebKitWebProcess 杀了 —— 等于自己把进程弄死）。
+/// 所以只有确认进程真的没了才 reload。
+#[cfg(target_os = "linux")]
+fn web_process_alive() -> bool {
+    let me = std::process::id();
+
+    // 1) 先从自己往下找（正常情况下 WebProcess 就是 UI 进程的子进程）
+    let mut frontier = child_pids(me);
+    for _ in 0..3 {
+        let mut next = Vec::new();
+        for p in &frontier {
+            if let Ok(comm) = std::fs::read_to_string(format!("/proc/{p}/comm")) {
+                if looks_like_web_process(&comm) {
+                    return true;
+                }
+            }
+            next.extend(child_pids(*p));
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+
+    // 2) 挂在 bwrap 沙箱里、从 /proc 看不见父子关系的，用 cgroup 认亲：
+    //    同一个 app scope 里的 WebKit 进程就是我们的
+    let mine = proc_cgroup(me);
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for e in entries.flatten() {
+        let Some(pid) = e
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) else {
+            continue;
+        };
+        if !looks_like_web_process(&comm) {
+            continue;
+        }
+        if mine.is_some() && proc_cgroup(pid) == mine {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+fn web_process_alive() -> bool {
+    true
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -521,7 +622,10 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
 // ---------- 桌面歌词浮层 ----------
 
-fn place_bottom_center(app: &AppHandle, w: &WebviewWindow) {
+/// 默认落点：工作区底部居中，但绝不允许压在主面板上。
+/// 撞上主面板时依次试「主面板下沿之下 → 主面板上沿之上」；
+/// 两处都塞不下（主面板几乎占满工作区）才退回压得更少的一侧贴边。
+fn place_default(app: &AppHandle, w: &WebviewWindow) {
     let Ok(Some(mon)) = app.primary_monitor() else {
         return;
     };
@@ -530,21 +634,91 @@ fn place_bottom_center(app: &AppHandle, w: &WebviewWindow) {
     let scale = mon.scale_factor();
     let wsize = w
         .outer_size()
-        .unwrap_or(tauri::PhysicalSize::new(860, 120));
-    let x = area.position.x + (area.size.width as i32 - wsize.width as i32) / 2;
-    let gap = (14.0 * scale) as i32;
-    let area_bottom = area.position.y + area.size.height as i32;
-    let mut y = area_bottom - wsize.height as i32 - gap;
-    // 主面板如果正好压在下面这块区域上，就把歌词让到面板下沿之下（放得下才让）
+        .unwrap_or(tauri::PhysicalSize::new(860, 102));
+    // 刚建出来的窗口 outer_size 缓存可能还是 0（首帧还没回来），直接拿它算会把
+    // 居中算成「左边距 0」、横向相交判断也永远不成立（浮层于是完全不避让主面板）。
+    // 宽度按建窗时写的 860 兜底，高度按 113（默认字号下算出来的实际高度）兜底。
+    let ww = if wsize.width > 80 {
+        wsize.width as i32
+    } else {
+        (860.0 * scale) as i32
+    };
+    let h = if wsize.height > 40 {
+        wsize.height as i32
+    } else {
+        (113.0 * scale) as i32
+    };
+    let x = area.position.x + (area.size.width as i32 - ww) / 2;
+    let gap = (12.0 * scale) as i32;
+    let top = area.position.y;
+    let bottom = top + area.size.height as i32;
+    let mut y = bottom - h - gap;
+
     if let Some(main) = app.get_webview_window("main") {
         if let (Ok(pos), Ok(size)) = (main.outer_position(), main.outer_size()) {
-            let main_bottom = pos.y + size.height as i32;
-            if main_bottom + 8 > y && main_bottom + 8 + wsize.height as i32 <= area_bottom {
-                y = main_bottom + 8;
+            let (mx1, my1) = (pos.x, pos.y);
+            let (mx2, my2) = (pos.x + size.width as i32, pos.y + size.height as i32);
+            // 横向相交才需要避让：歌词窗居中铺开，主面板窄的时候可能根本碰不到
+            let hit = x < mx2 && x + ww > mx1 && y < my2 && y + h > my1;
+            if hit {
+                let below = my2 + gap;
+                let above = my1 - h - gap;
+                y = if below + h <= bottom {
+                    below
+                } else if above >= top {
+                    above
+                } else {
+                    // 没有真正的空位了：底部贴边和顶部贴边二选一，取重叠高度小的
+                    let at_bottom = (bottom - h).max(top);
+                    let at_top = top;
+                    let ov_bottom = (my2 - at_bottom).max(0);
+                    let ov_top = (at_top + h - my1).max(0);
+                    if ov_bottom <= ov_top {
+                        at_bottom
+                    } else {
+                        at_top
+                    }
+                };
             }
         }
     }
     let _ = w.set_position(PhysicalPosition::new(x.max(0), y.max(0)));
+}
+
+/// 记忆里的落点还能不能用：飘到屏幕外、或大半个身子压在主面板上（换过分辨率、
+/// 上次在主面板正中拖过），就不用它，改回默认落点。
+fn saved_pos_ok(app: &AppHandle, w: &WebviewWindow, x: f64, y: f64) -> bool {
+    let Ok(Some(mon)) = app.primary_monitor() else {
+        return false;
+    };
+    let scale = mon.scale_factor();
+    let area = mon.work_area();
+    let wsize = w
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(860, 102));
+    let (px, py) = ((x * scale) as i32, (y * scale) as i32);
+    let (pw, ph) = (wsize.width as i32, wsize.height as i32);
+    let area_px = pw as i64 * ph as i64;
+
+    let vis_x = (area.position.x + area.size.width as i32).min(px + pw) - area.position.x.max(px);
+    let vis_y = (area.position.y + area.size.height as i32).min(py + ph) - area.position.y.max(py);
+    let visible = vis_x.max(0) as i64 * vis_y.max(0) as i64;
+    if visible * 100 < area_px * 60 {
+        return false;
+    }
+
+    if let Some(main) = app.get_webview_window("main") {
+        if let (Ok(pos), Ok(size)) = (main.outer_position(), main.outer_size()) {
+            let ox = (pos.x + size.width as i32).min(px + pw) - pos.x.max(px);
+            let oy = (pos.y + size.height as i32).min(py + ph) - pos.y.max(py);
+            let over = ox.max(0) as i64 * oy.max(0) as i64;
+            // 压住三成以上就认为「挡住主面板了」，轻擦边不算
+            if over * 100 > area_px * 30 {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn toggle_overlay(app: &AppHandle, open: Option<bool>) -> R<Option<bool>> {
@@ -562,25 +736,31 @@ fn toggle_overlay(app: &AppHandle, open: Option<bool>) -> R<Option<bool>> {
     }
     let w = WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("overlay.html".into()))
         .title("MusicBox 桌面歌词")
-        .inner_size(860.0, 120.0)
+        // 初始尺寸只是首帧用，起来后前端会按字号和版式算高度交给 overlay_fit。
+        // 113 = 默认 30px 字号算出来的实际高度（34 + 30×1.1×2 + 9 + 2），
+        // 给得和实际一致，贴底时就不会先多占几像素、再被 fit 拉回去。
+        .inner_size(860.0, 113.0)
         .decorations(false)
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
+        // 必须保持可调尺寸：Linux(GTK) 上 resizable(false) 会把窗口的 min/max 尺寸
+        // 一起钉死，之后任何 set_size 都被忽略（浮层就一直停在首帧大小，多出来的
+        // 透明区域压在主面板底部的播放条上）。无边框窗口没有拖拽手柄，用户也改不了。
+        .resizable(true)
         .focused(false)
         // macOS：非激活浮层默认会吞掉第一次点击，这里让它直接接收
         .accept_first_mouse(true)
         .visible(true)
         .build()
         .map_err(|e| format!("创建歌词窗口失败：{e}"))?;
-    // 用户拖过就回到拖到的位置，没拖过就贴屏幕底部居中
+    // 用户拖过就回到拖到的位置，没拖过（或记的位置已经不合适）就贴底部居中且避开主面板
     match load_pos(app) {
-        Some((x, y)) => {
+        Some((x, y)) if saved_pos_ok(app, &w, x, y) => {
             let _ = w.set_position(tauri::LogicalPosition::new(x, y));
         }
-        None => place_bottom_center(app, &w),
+        _ => place_default(app, &w),
     }
     Ok(Some(true))
 }
@@ -641,11 +821,39 @@ fn overlay_move(window: WebviewWindow, x: f64, y: f64) -> R<()> {
         .map_err(|e| e.to_string())
 }
 
+/// 浮层按歌词字号自适应高度：**底边不动**，只向上长/收。
+/// 贴底、贴主面板下沿这些默认落点都是按底边算的，这样调字号不会把浮层顶跑。
+#[tauri::command]
+fn overlay_fit(window: WebviewWindow, height: f64) -> R<()> {
+    overlay_window(&window)?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let target = (height * scale).round().max(48.0) as u32;
+    let cur = window.outer_size().map_err(|e| e.to_string())?;
+    if (cur.height as i64 - target as i64).abs() <= 2 {
+        return Ok(());
+    }
+    let pos = window.outer_position().ok();
+    // 窗口建成了 resizable(true)（原因见建窗处注释），这里直接改尺寸即可。
+    // 不要再 set_resizable(false) 收尾：GTK 会在同一个事件循环里把 min/max 重新钉成
+    // 「当前（还没生效的）尺寸」，set_size 的请求就被这一次钉死吞掉了。
+    window
+        .set_size(tauri::PhysicalSize::new(cur.width, target))
+        .map_err(|e| e.to_string())?;
+    if let (Some(p), true) = (pos, cur.height != target) {
+        let ny = (p.y + cur.height as i32 - target as i32).max(0);
+        let _ = window.set_position(PhysicalPosition::new(p.x, ny));
+        // 注意：这里**不**写位置文件。自适应高度只是「按底边把窗口抻高/压扁」，
+        // 不是用户拖动的结果；一旦写盘，下次启动就会把这次算出来的坐标当成
+        // 「用户选的位置」直接还原，避让主面板的逻辑再也走不到。
+    }
+    Ok(())
+}
+
 /// 复位到屏幕底部居中，并清掉记忆
 #[tauri::command]
 fn overlay_reset_pos(app: AppHandle, window: WebviewWindow) -> R<()> {
     overlay_window(&window)?;
-    place_bottom_center(&app, &window);
+    place_default(&app, &window);
     std::fs::remove_file(pos_file(&app)).ok();
     Ok(())
 }
@@ -847,6 +1055,45 @@ fn platform_info() -> serde_json::Value {
     })
 }
 
+/// 系统里真正装了哪些中文字体。
+///
+/// 设置里的字体项原来是照 macOS/Windows 的族名写死的（PingFang SC、Microsoft YaHei、
+/// Heiti SC …），在 Linux 上一个都不存在 —— 六个选项全部回退到 fontconfig 默认字体，
+/// 用户看到的就是「字体设置了不生效」。字体栈只能在现场问系统，不能靠猜。
+///
+/// 只有 Linux 需要现场枚举：macOS / Windows 的可选族名是稳定的，前端内置表就够，
+/// 返回空数组让前端只用内置项。
+#[tauri::command]
+fn list_fonts() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::collections::BTreeSet;
+        let mut set = BTreeSet::new();
+        // :lang=zh 只列有中文字形的族；family 只出族名，不拉整份 fontconfig 数据。
+        if let Ok(out) = std::process::Command::new("fc-list")
+            .args([":lang=zh", "family"])
+            .output()
+        {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                // 一行形如 "Noto Sans CJK SC,Noto Sans CJK SC Medium"：
+                // 第一个逗号前是族名，后面全是同族的字重变体，丢掉，
+                // 否则下拉里会出现一堆 Bold / Medium / Light 同名项。
+                // 个别 fontconfig 版本会把 style 拼在后面（族名:style=Regular），再切一刀。
+                let name = line.split(',').next().unwrap_or("").split(':').next().unwrap_or("").trim();
+                if name.is_empty() || name.len() > 64 {
+                    continue;
+                }
+                set.insert(name.to_string());
+            }
+        }
+        set.into_iter().collect()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
+}
+
 #[tauri::command]
 fn log_line(app: AppHandle, msg: String) {
     println!("[web] {msg}");
@@ -890,9 +1137,10 @@ fn main() {
                 // 强指 fakesink 反而会把蓝牙耳机、网络音频这类输出一起掐掉。
             }
 
-            // 渲染进程看门狗：心跳停了就重新导航一次，把白板救回来
+            // 渲染进程看门狗：确认渲染进程真的死了才重载，只是卡住就等它缓过来
             {
                 let handle = app.handle().clone();
+                let mut noted = false;
                 std::thread::spawn(move || loop {
                     std::thread::sleep(std::time::Duration::from_secs(10));
                     let last = LAST_BEAT.load(Ordering::Relaxed);
@@ -900,16 +1148,42 @@ fn main() {
                         continue; // 页面还没起来
                     }
                     let now = now_secs();
-                    // 45s 阈值给足余量：冷启动、大量封面解码、切歌高峰都不至于误判
-                    if now.saturating_sub(last) < 45 {
+                    let idle = now.saturating_sub(last);
+                    // 60s 阈值：冷启动、大量封面解码、切歌高峰都不至于误判
+                    if idle < 60 {
+                        noted = false;
                         continue;
                     }
+
+                    // 进程还在 = 只是被换页/GC 冻住了，重载只会雪上加霜
+                    // （reload 要重新解码整页和几十张封面，内存压力直接翻倍）。
+                    // 实测：reload 之后 4 秒 systemd-oomd 就把 WebKitWebProcess
+                    // SIGKILL 了 —— 本来只是卡一下，被看门狗推成了真崩溃。
+                    let alive = web_process_alive();
+                    let pressure = mem_pressure_avg10().unwrap_or(0.0);
+                    if alive && pressure >= 20.0 && idle < 180 {
+                        if !noted {
+                            println!(
+                                "[web] 渲染进程 {} 秒无心跳，但进程还在、系统内存压力 {:.0}%，先等它缓过来",
+                                idle, pressure
+                            );
+                            noted = true;
+                        }
+                        continue; // 不重置心跳：让 idle 继续累加，180 秒后强制重载
+                    }
+
                     let n = WEB_RESTARTS.fetch_add(1, Ordering::Relaxed);
                     if n >= 2 {
                         continue; // 已经救过两次，再循环没意义
                     }
-                    println!("[web] 渲染进程已 {} 秒无心跳，尝试重新加载", now.saturating_sub(last));
+                    println!(
+                        "[web] 渲染进程已 {} 秒无心跳（进程{}，内存压力 {:.0}%），尝试重新加载",
+                        idle,
+                        if alive { "在" } else { "已退出" },
+                        pressure
+                    );
                     LAST_BEAT.store(now, Ordering::Relaxed);
+                    noted = false;
                     if let Some(w) = handle.get_webview_window("main") {
                         // 用 reload() 而不是 navigate()：WebProcess 已经死掉时，
                         // navigate 只是改地址，拨不动一个没有进程的 webview；
@@ -1079,6 +1353,7 @@ fn main() {
             overlay_drag,
             overlay_pos,
             overlay_move,
+            overlay_fit,
             overlay_reset_pos,
             overlay_control,
             overlay_closed,
@@ -1086,6 +1361,7 @@ fn main() {
             log_line,
             audio_output_available,
             platform_info,
+            list_fonts,
             heartbeat,
         ])
         .run(tauri::generate_context!())

@@ -23,6 +23,14 @@
   const fontBtn = document.getElementById('ovFont')
   const fontMenu = document.getElementById('ovFonts')
   const favBtn = document.getElementById('ovFav')
+  // 字体表在 fonts.js，和主窗共用一份。放在最前面取：
+  // 这个 IIFE 中间任何一处抛错都会中断后面的 fitWindow —— 窗口高度就不会跟着字号走，
+  // 会一直停在建窗时的初始值（表现为浮层莫名很高、盖住主面板底部控件）。
+  const MBF = window.MBFonts || {
+    BUILTIN: [],
+    cssOf: () => '',
+    setOS: () => {},
+  }
 
   let lines = [] // 本次推送的这一组（上行 + 下行）
   let shown = [] // 当前画在窗口里的那一组
@@ -176,6 +184,33 @@
     if (favBtn) favBtn.classList.toggle('on', Boolean(fav))
   }
 
+  // 窗口高度跟着字号走：顶部控制条净空 + 两行歌词 + 底部留白。
+  // 三个间距都从 CSS 变量/计算值读，改样式不用同步改这里。
+  // 早先高度写死 120：字号调到 40 以上两行就被窗口底边裁掉，字号调小又留一大片空白。
+  let fitH = 0
+  function fitWindow() {
+    const cs = getComputedStyle(overlayEl)
+    const size = parseFloat(cs.getPropertyValue('--size')) || 30
+    const lh = parseFloat(cs.getPropertyValue('--ov-lh')) || 1.1
+    const padTop = parseFloat(cs.paddingTop) || 34
+    const padBot = parseFloat(cs.paddingBottom) || 2
+    // 两行之间那条缝也得算进来（--ov-gap 是 calc，取计算后的 px）：
+    // 漏掉它第二行就会被窗口底边裁掉，正好是「调了行距反而更挤」的成因
+    const block = document.querySelector('.lyric-block')
+    const gap = block ? parseFloat(getComputedStyle(block).rowGap) || 0 : 0
+    const h = Math.ceil(padTop + padBot + size * lh * 2 + gap + 2)
+    if (Math.abs(h - fitH) < 2) return
+    fitH = h
+    // 高度是浮层最容易出错的地方（盖住主面板、第二行被裁），把算式写进日志，
+    // 出问题时能直接看出是哪一项变了，而不用猜。
+    invoke('log_line', {
+      msg: `overlay fit h=${h} size=${size} lh=${lh} gap=${gap} padTop=${padTop} padBot=${padBot}`,
+    }).catch(() => {})
+    invoke('overlay_fit', { height: h }).catch((e) =>
+      invoke('log_line', { msg: '[ov] overlay_fit 失败: ' + String(e) }).catch(() => {})
+    )
+  }
+
   function now() {
     return baseTime + (playing ? (performance.now() - receivedAt) / 1000 : 0)
   }
@@ -185,6 +220,7 @@
     if (p.type === 'idle') {
       if (p.size) overlayEl.style.setProperty('--size', Math.max(12, p.size) + 'px')
       if (p.font) overlayEl.style.setProperty('--ov-font', p.font)
+      fitWindow()
       lines = []
       shown = []
       prelude = false
@@ -213,6 +249,7 @@
     overlayEl.style.setProperty('--size', Math.max(12, p.size || 30) + 'px')
     if (p.font) overlayEl.style.setProperty('--ov-font', p.font)
     if (p.accent) applyAccent(p.accent)
+    fitWindow()
     sync()
   }
 
@@ -299,26 +336,29 @@
   // 快捷字体下拉：key 与主窗一致，点选走 control('font') 落地到主窗。
   // CSS 栈里带双引号，绝不能塞进 HTML 属性（style/data-* 都会被截断）——
   // 先建光按钮，再用 DOM 设 fontFamily。
-  const FONT_LIST = [
-    { key: 'system', name: '系统', css: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif' },
-    { key: 'pingfang', name: '苹方', css: '"PingFang SC", "Hiragino Sans GB", sans-serif' },
-    { key: 'heiti', name: '黑体', css: '"Heiti SC", "STHeiti", "SimHei", sans-serif' },
-    { key: 'songti', name: '宋体', css: '"Songti SC", "STSong", "SimSun", serif' },
-    { key: 'kaiti', name: '楷体', css: '"Kaiti SC", "STKaiti", "KaiTi", serif' },
-    { key: 'yuanti', name: '圆体', css: '"Yuanti SC", "Yuppy SC", "Microsoft YaHei", sans-serif' },
-  ]
-  if (fontMenu) {
-    fontMenu.innerHTML = FONT_LIST.map((f) =>
-      `<button data-key="${f.key}">${f.name}</button>`
-    ).join('')
-    fontMenu.querySelectorAll('button').forEach((b, i) => {
-      b.style.fontFamily = FONT_LIST[i].css
+  //
+  // 字体表来自 fonts.js（和主窗同一份），按平台解析出真实存在的族名：
+  // 原来这里抄了一份 macOS 的栈（PingFang SC / Microsoft YaHei），Linux 上
+  // 六个按钮点下去全是一个样，等于菜单是坏的。
+  //
+  // 浮层窗口只有一百多像素高，两列三行是上限，所以只放内置六项；
+  // 系统里另枚举出来的字体（Linux 上可能有十几个）在主窗设置里选，
+  // 浮层会被主窗推来的字体栈渲染，和这个快捷菜单无关。
+  function buildFontMenu() {
+    if (!fontMenu) return
+    fontMenu.innerHTML = MBF.BUILTIN.map((f) => `<button data-key="${f.key}">${f.name}</button>`).join('')
+    fontMenu.querySelectorAll('button').forEach((b) => {
+      b.style.fontFamily = MBF.cssOf(b.dataset.key)
       b.addEventListener('click', (e) => {
         e.stopPropagation()
         control('font', { key: b.dataset.key })
         fontMenu.classList.remove('open')
       })
     })
+  }
+  // 菜单推迟到脚本末尾再建：这里抛错会连累后面的 fitWindow/拖动，
+  // 而字体菜单坏了顶多是点不出选择框，不该让整个歌词窗跟着失灵。
+  if (fontBtn) {
     fontBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       fontMenu.classList.toggle('open')
@@ -394,6 +434,26 @@
     if (e.target.closest('button, .ptools, .tools')) return
     invoke('overlay_reset_pos').catch(() => {})
   })
+
+  // 先把版式算一遍：窗口高度全靠它，比字体菜单重要得多
+  fitWindow()
+  try {
+    buildFontMenu()
+  } catch (err) {
+    console.warn('字体菜单构建失败', err)
+  }
+
+  // 字体栈按宿主给的平台校正一次（fonts.js 里的初值是按 UA 猜的），
+  // 校正完重建菜单，保证 Linux 上六个按钮预览的就是实际会生效的字体。
+  invoke('platform_info')
+    .then((p) => {
+      if (!p || !p.os) return
+      MBF.setOS(p.os)
+      try {
+        buildFontMenu()
+      } catch (_) {}
+    })
+    .catch(() => {})
 
   requestAnimationFrame(tick)
 

@@ -21,21 +21,18 @@ window.addEventListener('unhandledrejection', (e) => {
 
 const STORE_KEY = 'mb.state.v1'
 
-// 常见字体切换：state 里只存 key，CSS 栈单独查表。
+// 常见字体切换：state 里只存 key，CSS 栈由 fonts.js 按平台查表给出。
 // 绝不把 CSS 栈当 HTML 属性 value —— 里面的双引号会把属性截断（踩过：
 // "苹方" 的栈以 "PingFang SC" 开头，value 直接变空串，选中后永远回退默认）。
-const FONTS = [
-  { key: 'system', name: '系统默认', css: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif' },
-  { key: 'pingfang', name: '苹方', css: '"PingFang SC", "Hiragino Sans GB", sans-serif' },
-  { key: 'heiti', name: '黑体', css: '"Heiti SC", "STHeiti", "SimHei", sans-serif' },
-  { key: 'songti', name: '宋体', css: '"Songti SC", "STSong", "SimSun", serif' },
-  { key: 'kaiti', name: '楷体', css: '"Kaiti SC", "STKaiti", "KaiTi", serif' },
-  { key: 'yuanti', name: '圆体', css: '"Yuanti SC", "Yuppy SC", "Microsoft YaHei", sans-serif' },
-]
-const DEFAULT_FONT = FONTS[0].key
+//
+// 表本身挪到 fonts.js 了：桌面歌词浮层要用同一份，而且 Linux 上真实的可选字体
+// 得由 Rust 现场枚举（内置表里全是 mac/Windows 的族名，Linux 上一个都不存在，
+// 六个选项会统统回退默认字体 —— 表现就是「字体设置了不生效」）。
+const MBF = window.MBFonts
+const FONTS = MBF.FONTS
+const DEFAULT_FONT = MBF.DEFAULT_KEY
 function fontCss(key) {
-  const f = FONTS.find((x) => x.key === key)
-  return f ? f.css : FONTS[0].css
+  return MBF.cssOf(key)
 }
 
 // 皮肤预设：accent 主色 + 背景氛围两色（glow）+ 自带壁纸（bg），明暗走 base（dark/light/system）。
@@ -98,6 +95,9 @@ function applyPlatform(p) {
   IS_LINUX = p.os === 'linux'
   SPECTRUM_SUPPORTED = p.spectrum !== false
   SOURCE_MODE_DEFAULT = p.directSource ? 'direct' : 'blob'
+  // 字体栈也是分平台的：UA 猜出来的初值可能不准，这里按宿主的结论再校正一次
+  MBF.setOS(p.os)
+  applyFonts()
 }
 
 // 起播探针：记下「src 赋值时刻」，等 currentTime 第一次真正往前走时把差值写进日志。
@@ -206,10 +206,12 @@ function load() {
     }
     // 字体：现在存 key。旧版存过 css 栈（还被 HTML 截断过），按完整 css 反查一次 key；
     // 认不出来就回系统默认，不再把坏字符串带进新逻辑。
+    // "sys:<族名>" 一律放行：读 state 的时候系统字体列表还没从 Rust 回来，
+    // 按「不在列表里就回退」处理会把用户上次选中的系统字体每次启动都清掉。
     const toFontKey = (v) => {
       if (!v) return DEFAULT_FONT
-      if (FONTS.some((f) => f.key === v)) return v
-      const byCss = FONTS.find((f) => f.css === v)
+      if (MBF.validKey(v)) return v
+      const byCss = MBF.BUILTIN.find((f) => f.css === v || f.linux === v)
       return byCss ? byCss.key : DEFAULT_FONT
     }
     s.uiFont = toFontKey(s.uiFont)
@@ -442,7 +444,7 @@ function setOverlayAccent(from, to) {
 }
 
 function setOverlayFont(key) {
-  if (!FONTS.some((f) => f.key === key)) return
+  if (!MBF.validKey(key)) return
   state.overlayFont = key
   save()
   applySettingsUI()
@@ -582,8 +584,8 @@ function applyTheme() {
 function applySettingsUI() {
   $('#fontSize').value = state.lyricSize
   $('#fontSizeVal').textContent = state.lyricSize
-  setSelect($('#uiFontSelect'), state.uiFont || DEFAULT_FONT)
-  setSelect($('#overlayFontSelect'), state.overlayFont || DEFAULT_FONT)
+  markFontSelect($('#uiFontSelect'), state.uiFont || DEFAULT_FONT)
+  markFontSelect($('#overlayFontSelect'), state.overlayFont || DEFAULT_FONT)
   const accent = overlayAccent()
   $('#overlaySize').value = overlayFontSize()
   $('#overlaySizeVal').textContent = overlayFontSize()
@@ -4385,17 +4387,30 @@ document.addEventListener('keydown', (e) => {
 })
 window.addEventListener('scroll', () => closeSelect(), true)
 
+// 选中项可能不在列表里（Linux 上与系统默认等效的预设被隐藏了，或者选的是
+// 本次没枚举到的系统字体）：setSelect 会退回第一项，那显示就是在撒谎。
+// key 本身仍然有效，所以直接按 key 还原显示名。
+function markFontSelect(el, key) {
+  setSelect(el, key)
+  if (!el || el.dataset.value === key || !MBF.validKey(key)) return
+  el.dataset.value = key
+  el.querySelector('.sel-text').textContent = MBF.nameOf(key)
+}
+
 // 字体选择（主界面 + 桌面歌词）
-buildSelect(
-  $('#uiFontSelect'),
-  FONTS.map((f) => ({ key: f.key, name: f.name, css: f.css })),
-  (key) => {
+// 下拉项按当前平台解析 css，选中之前就能看到真实效果；
+// Linux 的系统字体是异步枚举回来的，到齐后要重建一次（见 boot）。
+function buildFontSelects() {
+  buildSelect($('#uiFontSelect'), MBF.items(), (key) => {
     state.uiFont = key
     save()
     applyFonts()
-  }
-)
-buildSelect($('#overlayFontSelect'), FONTS, (key) => setOverlayFont(key))
+  })
+  buildSelect($('#overlayFontSelect'), MBF.items(), (key) => setOverlayFont(key))
+  markFontSelect($('#uiFontSelect'), state.uiFont || DEFAULT_FONT)
+  markFontSelect($('#overlayFontSelect'), state.overlayFont || DEFAULT_FONT)
+}
+buildFontSelects()
 
 $('#fontSize').addEventListener('input', (e) => {
   state.lyricSize = +e.target.value
@@ -4697,6 +4712,14 @@ async function boot() {
   const platRes = mb.platformInfo ? await mb.platformInfo() : null
   const plat = platRes && platRes.ok ? platRes.data : null
   applyPlatform(plat)
+  // Linux 的可选字体要现场问系统（fc-list）。这一步很轻（几十毫秒），
+  // 放在这里 await，是为了让后面的 applySettingsUI 一次就选对——
+  // 否则下拉里先是六个内置项，等字体回来再重建，用户会看到选中项闪一下。
+  if (MBF.isLinux()) {
+    await MBF.load()
+    buildFontSelects()
+    mb.log(`系统字体 ${MBF.FONTS.length - MBF.BUILTIN.length} 个（fc-list）`)
+  }
   if (!SPECTRUM_SUPPORTED && state.spectrum) {
     state.spectrum = false
     save()

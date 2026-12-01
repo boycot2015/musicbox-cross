@@ -1999,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "musicbox"
-version = "2.1.139"
+version = "2.1.140"
 dependencies = [
  "base64 0.22.1",
  "qrcode",

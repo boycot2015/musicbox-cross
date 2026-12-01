@@ -12,6 +12,13 @@ html, body {
     "Noto Sans CJK SC", "Source Han Sans", sans-serif;
 }
 
+/* 版面高度是算出来的，不是拍出来的：
+     --ov-pad-top  顶部净空：悬停控制条的占地（贴窗口顶端、30px 高）+ 它与歌词之间的缝
+     --ov-lh       单行歌词的行高倍率（字形自身的上下留白）
+     --ov-gap      两行歌词之间的空隙，按字号伸缩
+     --ov-pad-bot  底部留白
+   窗口高度由 overlay_fit 按这几个值和字号实时算出来（见 overlay.js），
+   所以这里改任何一个常量，窗口高度都会跟着走，不会再出现「字大了被裁掉」。 */
 .overlay {
   position: absolute;
   inset: 0;
@@ -19,9 +26,18 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 0;
   overflow: hidden;
-  padding: 38px 24px 8px;
+  /* 顶部净空 = 悬停控制条的占地 + 它与歌词之间的一条小缝。
+     控制条从 top:0 起、高 30px（22 图标 + 3×2 内边距 + 1×2 边框），
+     所以这个值只要略大于 30 就有缝。这里留 4px：
+     再大（46px 那种）整块窗口就顶到主面板底部播放条上了，鼠标点不到下面的控件。 */
+  --ov-pad-top: 34px;
+  --ov-pad-bot: 2px;
+  --ov-lh: 1.1;
+  /* 两行歌词之间的空隙：按字号算，调大字号时不会缩成一条线 */
+  --ov-gap: calc(var(--size, 30px) * 0.3);
+  padding: var(--ov-pad-top) 20px var(--ov-pad-bot);
   background: transparent;
   cursor: move;
 }
@@ -39,7 +55,7 @@ html, body {
 .lyric-block {
   position: relative;
   display: flex; flex-direction: column; align-items: stretch;
-  width: 100%; gap: 0;
+  width: 100%; gap: var(--ov-gap, 9px);
   font-family: var(--ov-font, inherit);
   /* 逐字独立阴影：模糊半径 ≤3px，紧贴每个字自己的笔画。
      半径一旦接近字距（12px 那种），相邻字的影子就会在基线处接成一条连续暗带，
@@ -54,7 +70,7 @@ html, body {
 .line {
   font-size: var(--size, 30px);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: var(--ov-lh, 1.1);
   letter-spacing: 0.5px;
   white-space: nowrap;
   overflow: hidden;
@@ -110,7 +126,7 @@ html, body {
   font-weight: 600;
   color: rgba(255, 255, 255, 0.55);
   text-shadow: var(--char-shadow-soft);
-  line-height: 1.22;
+  line-height: var(--ov-lh, 1.1);
   letter-spacing: 0.5px;
   white-space: nowrap;
   overflow: hidden;
@@ -163,7 +179,8 @@ html, body {
    所以锁定后强制全显，不依赖 hover。 */
 .ptools {
   position: absolute;
-  top: 4px;
+  /* 贴窗口顶：窗口每高 1px 就多盖住主面板 1px，这 4px 不值得留 */
+  top: 0;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
