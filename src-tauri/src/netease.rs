@@ -185,6 +185,8 @@ pub struct Ne {
     pub http: Client,
     /// 不带 cookie 的同一套请求参数，用于风控（405 操作频繁）时回退
     pub anon: Client,
+    /// 音频下载专用：只限制建连，不设总时限（见 fetch_audio_to）
+    pub media: Client,
     pub store: Store,
 }
 
@@ -205,7 +207,16 @@ impl Ne {
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .expect("build anon http client");
-        Self { http, anon, store }
+        // 音频下载单独一个客户端：reqwest 的 timeout 是「从建连到读完整个 body」的总时限，
+        // 20 秒对一首 10MB 的歌等于要求 500KB/s —— 稍慢一点就被判失败，接着退回直链流播，
+        // 那才是「一卡一卡、还会跳段」的真正来源。这里只卡建连，读数据靠逐块空闲超时。
+        let media = Client::builder()
+            .user_agent(UA)
+            .redirect(reqwest::redirect::Policy::limited(8))
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .build()
+            .expect("build media http client");
+        Self { http, anon, media, store }
     }
 
     async fn req(
@@ -438,46 +449,71 @@ impl Ne {
     /// 一首 10MB 的歌要等全部下载完才有第一块数据，前端那几秒完全是白等；
     /// 而且 reqwest 的 `timeout` 只管单次读写，源站一点点往外挤字节时能一直挂着不返回。
     /// 现在边收边写，再套一层总时长上限，卡住就干净地失败（前端会回退直连播放）。
+    /// 把整首音频拉到本地缓存。
+    ///
+    /// 这里的取舍很关键：以前是「整首 90 秒总时限 + 请求 60 秒」，网速只要低于约
+    /// 170KB/s 就必然超时。超时后前端会退回直链流播 —— 直接从网易 CDN 边下边放，
+    /// 一旦缓冲断档，听感就是一卡一卡、位置还会往前跳。改成「建连超时 + 逐块空闲超时
+    /// + 失败重试一次」，慢速网络下也大概率能把整首拿全，播放端始终是本地 blob，稳。
     pub async fn fetch_audio_to(&self, url: &str, dest: &std::path::Path) -> Result<u64, String> {
+        let mut last = String::new();
+        for attempt in 1..=2u32 {
+            match self.fetch_audio_once(url, dest).await {
+                Ok(n) => return Ok(n),
+                Err(e) => {
+                    last = e;
+                    // 半截文件留着会让下次误判成「已有缓存」，先清掉
+                    let _ = std::fs::remove_file(dest.with_extension("part"));
+                    if attempt == 1 {
+                        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                    }
+                }
+            }
+        }
+        Err(last)
+    }
+
+    async fn fetch_audio_once(&self, url: &str, dest: &std::path::Path) -> Result<u64, String> {
         use std::io::Write;
-        let deadline = std::time::Duration::from_secs(90);
-        let fut = async {
-            let resp = self
-                .http
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            self.media
                 .get(url)
                 .header("Referer", "https://music.163.com/")
-                .timeout(std::time::Duration::from_secs(60))
-                .send()
-                .await
-                .map_err(|e| format!("下载音频失败: {e}"))?;
-            if !resp.status().is_success() {
-                return Err(format!("音源返回 HTTP {}", resp.status().as_u16()));
-            }
-            // 先写临时文件，收完整了再改名，避免半截文件被当成有效缓存
-            let tmp = dest.with_extension("part");
-            let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-            let mut resp = resp;
-            let mut total: u64 = 0;
-            while let Some(chunk) = resp.chunk().await.map_err(|e| format!("读取音频失败: {e}"))? {
-                if chunk.is_empty() {
-                    continue;
-                }
-                f.write_all(&chunk).map_err(|e| e.to_string())?;
-                total += chunk.len() as u64;
-            }
-            f.flush().map_err(|e| e.to_string())?;
-            drop(f);
-            if total < 4096 {
-                let _ = std::fs::remove_file(&tmp);
-                return Err("音源内容异常".into());
-            }
-            std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
-            Ok(total)
-        };
-        match tokio::time::timeout(deadline, fut).await {
-            Ok(r) => r,
-            Err(_) => Err("下载音频超时".into()),
+                .send(),
+        )
+        .await
+        .map_err(|_| "音源连接超时".to_string())?
+        .map_err(|e| format!("下载音频失败: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("音源返回 HTTP {}", resp.status().as_u16()));
         }
+        // 先写临时文件，收完整了再改名，避免半截文件被当成有效缓存
+        let tmp = dest.with_extension("part");
+        let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let mut resp = resp;
+        let mut total: u64 = 0;
+        loop {
+            let chunk = tokio::time::timeout(std::time::Duration::from_secs(30), resp.chunk())
+                .await
+                .map_err(|_| "读取音频超时（30 秒没有新数据）".to_string())?
+                .map_err(|e| format!("读取音频失败: {e}"))?;
+            match chunk {
+                Some(c) if !c.is_empty() => {
+                    f.write_all(&c).map_err(|e| e.to_string())?;
+                    total += c.len() as u64;
+                }
+                _ => break,
+            }
+        }
+        f.flush().map_err(|e| e.to_string())?;
+        drop(f);
+        if total < 4096 {
+            let _ = std::fs::remove_file(&tmp);
+            return Err("音源内容异常".into());
+        }
+        std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
+        Ok(total)
     }
 
     pub async fn lyric(&self, id: u64) -> Result<Value, String> {

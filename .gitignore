@@ -19,3 +19,12 @@ src-tauri/package.json??????
 
 # 本地工作区记录（不随源码发布）
 .workbuddy/
+
+# 本机构建环境（sysroot / cargo target / 临时日志）
+.builddeps/
+
+# 打包产物：安装包有几十 MB，不进仓库，随 Release 分发
+outputs/
+
+# 删除操作留下的回收目录
+.Trash-0/

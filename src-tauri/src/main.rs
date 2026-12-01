@@ -829,6 +829,24 @@ fn heartbeat() {
     LAST_BEAT.store(now_secs(), Ordering::Relaxed);
 }
 
+/// 平台能力告知。前端不该靠 navigator.userAgent 猜自己在哪个系统上 ——
+/// WebKitGTK 的 UA 在不同发行版/版本里写法不一，猜错就会走错分支
+/// （比如 Linux 上仍然去开 AudioContext）。这里由 Rust 直接给结论。
+#[tauri::command]
+fn platform_info() -> serde_json::Value {
+    let os = std::env::consts::OS;
+    serde_json::json!({
+        "os": os,
+        // 实时音谱依赖 WebAudio 接管媒体元素，在 WebKitGTK + GStreamer 上会让播放卡顿、
+        // 歌词越走越前；Linux 版直接不提供。
+        "spectrum": os != "linux",
+        // 直连流播：把 https 地址直接交给 GStreamer，边下边放。blob 模式在 Linux 上要等
+        // 整首下完才出声，播放期间还得靠 IPC 喂数据，喂不上就 underrun。
+        "directSource": os == "linux",
+        "audioOutput": audio_output_available(),
+    })
+}
+
 #[tauri::command]
 fn log_line(app: AppHandle, msg: String) {
     println!("[web] {msg}");
@@ -1067,6 +1085,7 @@ fn main() {
             overlay_available,
             log_line,
             audio_output_available,
+            platform_info,
             heartbeat,
         ])
         .run(tauri::generate_context!())

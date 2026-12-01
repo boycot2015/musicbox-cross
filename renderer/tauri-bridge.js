@@ -155,6 +155,9 @@
     songDetail: (ids) => call('ne_song_detail', { ids }),
     window: (action) => call('win_control', { action }),
     info: () => call('app_info'),
+    // 平台能力（操作系统 / 是否支持实时音谱 / 是否直连流播 / 有无声卡）由宿主回答，
+    // 不在前端靠 UA 猜 —— 猜错会让 Linux 走回 WebAudio + blob 那条卡顿的路
+    platformInfo: () => call('platform_info'),
     overlayToggle: (open) => call('overlay_toggle', { open }),
     overlaySend: (payload) => call('overlay_send', { payload }),
     overlayLock: (locked) => call('overlay_lock', { locked }),

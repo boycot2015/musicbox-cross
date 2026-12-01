@@ -1126,6 +1126,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .progress-row { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
 .time { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; width: 38px; text-align: center; flex: 0 0 auto; }
 .progress { position: relative; flex: 1 1 auto; height: 4px; border-radius: 3px; background: var(--bg-active); cursor: pointer; }
+/* 条本身只有 4px 高，鼠标几乎点不中（想拖到副歌常常要试好几次）。
+   用一层不可见的伪元素把命中区域上下各撑 6px，视觉不变、手感正常。 */
+.progress::before { content: ''; position: absolute; inset: -6px 0; }
 .progress-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--accent); }
 .progress-knob {
   position: absolute; top: 50%; left: 0; width: 10px; height: 10px; border-radius: 50%;
