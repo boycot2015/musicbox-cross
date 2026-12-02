@@ -35,7 +35,9 @@
       key: 'heiti',
       name: '黑体',
       css: '"Heiti SC", "STHeiti", "SimHei", sans-serif',
-      linux: '"Noto Sans CJK SC", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "AR PL UMing CN", sans-serif',
+      // 黑体的本色是「比系统黑体更方正一点」：文泉驿正黑是 Linux 上最接近的，
+      // 和思源黑体字形确实不同，不是同一个东西换个名字
+      linux: '"WenQuanYi Zen Hei", "Noto Sans CJK SC", sans-serif',
     },
     {
       key: 'songti',
@@ -54,8 +56,8 @@
       key: 'yuanti',
       name: '圆体',
       css: '"Yuanti SC", "Yuppy SC", "Microsoft YaHei", sans-serif',
-      // Linux 基本没有圆体，退到黑体，至少不是随机默认字体
-      linux: '"Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif',
+      // Linux 没有圆体，取笔画最圆润的一档：文泉驿微米黑（末端收圆，比正黑软）
+      linux: '"WenQuanYi Micro Hei", "Noto Sans CJK SC", sans-serif',
     },
   ]
 
@@ -71,9 +73,7 @@
   }
 
   let os = guessOS()
-  const FONTS = BUILTIN.slice() // 内置项 + 枚举出来的系统字体，主窗下拉直接用这个数组
-  let loading = null
-  let loaded = false
+  const FONTS = BUILTIN.slice() // 内置项；主窗下拉直接用这个数组
 
   function setOS(v) {
     if (v === 'linux' || v === 'windows' || v === 'macos') os = v
@@ -110,67 +110,34 @@
     return BUILTIN[0].name
   }
 
-  // 栈里第一个族名，用来判断两项是不是其实落到同一款字体上
-  function firstFamily(stack) {
-    const m = /^\s*"?([^",]+)"?/.exec(stack || '')
-    return m ? m[1].trim().toLowerCase() : ''
-  }
-
   // 下拉项：css 已经按当前平台解析好，选中前就能在主菜单里看到真实效果。
   //
-  // Linux 上要隐藏「解析完其实和系统默认同一款」的预设（苹方/黑体/圆体都会落到
-  // Noto Sans CJK SC）：留着它们只会让人来回点却没任何变化，正是「设置不生效」
-  // 的来源。真字体在同列表里以族名明文列出（思源宋体、AR PL 楷体…），一目了然。
+  // 六个预设全给，和桌面歌词的快捷字体菜单保持一致 —— 之前 Linux 上会把
+  // 「解析完和系统默认同一款」的项筛掉（苹方/黑体/圆体），下拉只剩三项，
+  // 跟歌词那边六个对不上，看着像少了一半。宁可让苹方≈系统默认（mac 上它本来
+  // 就是系统字体），也不要把列表剪短：选项多少不该随平台变。
   function items() {
-    const base = firstFamily(baseStack())
-    return FONTS.filter((f) => {
-      if (!isLinux() || f.key === DEFAULT_KEY || f.sys) return true
-      return firstFamily(cssOf(f.key)) !== base
-    }).map((f) => ({ key: f.key, name: f.name, css: cssOf(f.key) }))
+    return FONTS.map((f) => ({ key: f.key, name: f.name, css: cssOf(f.key) }))
   }
 
   // 合法 key = 内置项，或任意 "sys:<族名>"。
-  // 后者必须放行：state 在模块加载时就读完了，那时系统字体列表还没回来，
-  // 若这里按「不在列表里就回退默认」处理，用户上次选的字体每次启动都会被悄悄清掉。
+  // 丢回去会让设置项显示空白、cssOf 把文字打回默认 —— 老配置不该被这样弄坏。
   function validKey(key) {
     if (typeof key !== 'string' || !key) return false
     if (BUILTIN.some((f) => f.key === key)) return true
     return key.startsWith('sys:') && key.length > 4
   }
 
-  // 系统字体枚举。只给 Linux 补项 —— macOS/Windows 的内置六项就是真实存在的族名。
-  // 排序上让 SC（简体）排前面，剩下的按名字，避免 HK/JP/KR 抢在简体前面。
+  // 系统字体枚举：2.1.140 试过一版，用 fc-list :lang=zh 把机器上装了的中文字体全塞进
+  // 下拉（十几到几十项：Noto CJK 的 SC/TC/HK/JP/KR 各字重、AR PL 明体/楷体、文泉驿
+  // 点阵……）。实测两个问题：
+  //   1. 列表长得像字体安装目录，不是在选「界面用什么字」，挑起来比默认还费劲；
+  //   2. 里面大半是 14px 下根本不能看的（点阵明体、细楷、等宽），预览一片糊。
+  // 所以 2.1.141 撤掉，只留内置这几项 —— 它们已经按平台映射到真实存在的好字体上，
+  // 「设置不生效」的问题不需要靠枚举来解。
+  // cssOf / nameOf / validKey 仍认 "sys:<族名>"：老配置里存过的值不能变成空白或崩掉。
   function load() {
-    if (!isLinux() || loaded) return Promise.resolve(FONTS)
-    if (loading) return loading
-    loading = (async () => {
-      let list = []
-      try {
-        list = await window.__TAURI__.core.invoke('list_fonts')
-      } catch (_) {
-        list = [] // 没装 fontconfig 之类：只用内置项，别把设置面板搞挂
-      }
-      if (!Array.isArray(list)) list = []
-      // 排序：简体（SC/GB）和非 CJK 命名的字体（AR PL 楷体、文泉驿）排前面，
-      // 繁体/日韩字形（TC/HK/JP/KR）居中，等宽（Mono / 等宽）垫底 —— 下拉有滚动条，
-      // 但用户第一眼该看到的是能直接用的那几个，而不是一串 Mono CJK HK。
-      // 注意 fc-list 会把族名本地化，文泉驿「等宽」系列得按中文名认。
-      const rank = (n) =>
-        /Mono|等宽/i.test(n) ? 2 : /SC\b|GB/i.test(n) || !/CJK/i.test(n) ? 0 : 1
-      list
-        .filter((n) => typeof n === 'string' && n.trim())
-        .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-        .forEach((n) => {
-          const fam = n.trim()
-          const key = 'sys:' + fam
-          if (FONTS.some((f) => f.key === key)) return
-          FONTS.push({ key, name: fam, css: '"' + fam + '", ' + baseStack(), sys: true })
-        })
-      loaded = true
-      loading = null
-      return FONTS
-    })()
-    return loading
+    return Promise.resolve(FONTS)
   }
 
   window.MBFonts = {

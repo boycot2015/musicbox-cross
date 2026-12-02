@@ -34,13 +34,18 @@ body.theme-dark {
   --cover-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23e0e0e0'/%3E%3Cg fill='%23ffffff'%3E%3Cpath d='M38.78 33 L68.89 28 Q70.67 27.7 70.67 29.5 L70.67 37.5 Q70.67 39.3 68.9 39.6 L38.78 44.7 Q37 45 37 43.2 L37 35.1 Q37 33.3 38.78 33 Z'/%3E%3Crect x='37' y='39' width='3' height='28'/%3E%3Crect x='68' y='35.5' width='2.67' height='28.5'/%3E%3Ccircle cx='32.67' cy='66.7' r='7.3'/%3E%3Ccircle cx='63.33' cy='63.8' r='7.3'/%3E%3C/g%3E%3C/svg%3E");
   /* 用户头像缺图时用小人，不要音符 */
   --avatar-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23ffffff' fill-opacity='.22'%3E%3Ccircle cx='50' cy='38' r='15'/%3E%3Cpath d='M50 58c-14.4 0-26 8.6-26 19.2V80h52v-2.8C76 66.6 64.4 58 50 58z'/%3E%3C/g%3E%3C/svg%3E");
-  /* 自定义背景图上的一层压暗罩，保证白字可读（不靠模糊） */
-  --skin-veil: rgba(12, 12, 16, 0.58);
+  /* 自定义背景图上的一层压暗罩，保证白字可读（不靠模糊）。
+     0.58 那版实测不够：照片里的白报纸、亮墙一处就有 200 上下，
+     13px 的 --text-dim 压上去对比度只剩 3:1，看久了很累。0.66 是「照片还在、
+     字能压实」的折中；嫌照片压得狠的可以在皮肤里换更暗的图，别指望字去抗。 */
+  --skin-veil: rgba(12, 12, 16, 0.66);
   /* 皮肤自带壁纸用的罩色：壁纸本身已经是压过暗的调子（平均亮度 60 上下），
      再压 58% 就只剩一片黑、皮肤色全看不出来，所以只压 18% */
   --skin-veil-soft: rgba(12, 12, 16, 0.18);
-  /* 图上有照片时，面板文字加一层极淡投影，亮处才不糊 */
-  --skin-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  /* 图上有照片时，面板文字加一层极淡投影，亮处才不糊。
+     模糊半径压到 2px：3px 那版在 13px 中文上会糊出一圈灰边，
+     远看像字体发虚 —— 投影只该补边缘，不该变成光晕。 */
+  --skin-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.62);
 }
 
 body.theme-light {
@@ -60,9 +65,9 @@ body.theme-light {
   --cover-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23e0e0e0'/%3E%3Cg fill='%23ffffff'%3E%3Cpath d='M38.78 33 L68.89 28 Q70.67 27.7 70.67 29.5 L70.67 37.5 Q70.67 39.3 68.9 39.6 L38.78 44.7 Q37 45 37 43.2 L37 35.1 Q37 33.3 38.78 33 Z'/%3E%3Crect x='37' y='39' width='3' height='28'/%3E%3Crect x='68' y='35.5' width='2.67' height='28.5'/%3E%3Ccircle cx='32.67' cy='66.7' r='7.3'/%3E%3Ccircle cx='63.33' cy='63.8' r='7.3'/%3E%3C/g%3E%3C/svg%3E");
   --avatar-ph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23000000' fill-opacity='.2'%3E%3Ccircle cx='50' cy='38' r='15'/%3E%3Cpath d='M50 58c-14.4 0-26 8.6-26 19.2V80h52v-2.8C76 66.6 64.4 58 50 58z'/%3E%3C/g%3E%3C/svg%3E");
   /* 浅色主题下改成提亮罩，深色文字才压得住照片 */
-  --skin-veil: rgba(255, 255, 255, 0.62);
+  --skin-veil: rgba(255, 255, 255, 0.72);
   --skin-veil-soft: rgba(255, 255, 255, 0.40);
-  --skin-text-shadow: 0 1px 3px rgba(255, 255, 255, 0.65);
+  --skin-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.75);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -77,9 +82,12 @@ body {
   background: var(--bg);
   overflow: hidden;
   user-select: none;
-  -webkit-font-smoothing: antialiased;
   transition: background 0.2s var(--ease), color 0.2s var(--ease);
 }
+/* 只在 macOS 上开灰度抗锯齿：那是 mac 的观感习惯。
+   Linux 上这条会把 WebKit 的描边压薄一档，配上 fontconfig 的 slight hinting，
+   14px 的中文会显得发虚 —— 交给系统自己排（Windows 同理）。 */
+body.platform-darwin { -webkit-font-smoothing: antialiased; }
 
 /* 皮肤背景层：预设的氛围渐变打底，壁纸/自定义图叠在上面；不接收点击 */
 .skin-bg {
@@ -119,10 +127,23 @@ body.theme-light.has-skin-img { --text-dim: #4c4c54; --text-faint: #6d6d76; }
 
 /* 文字/线框压在照片上要保住对比度：加一层极淡投影，图本身不模糊 */
 body.has-skin-img .titlebar,
-body.has-skin-img .rail,
 body.has-skin-img .player {
   text-shadow: var(--skin-text-shadow, none);
 }
+/* 侧栏和正文不给投影：它们下面已经有压暗罩做底，再叠一层 2px 投影，
+   13px 中文的笔画边缘会「发毛」——放大看是一圈灰边，远看就是字不实。
+   投影只留给真正没有底的标题栏和播放条。 */
+/* 正文区是唯一没有面板底的一层，字直接压在照片上：亮处一片、笔画全糊。
+   给用户自己的照片补一层很薄的暗罩（照片还在，只是不再跟字抢亮度）。
+   自带壁纸是设计过的暗调图，不套这层，免得把氛围压死。 */
+body.has-custom-img .rail,
+body.has-custom-img .view { background: rgba(10, 10, 14, 0.30); }
+body.has-custom-img .view { background: rgba(10, 10, 14, 0.38); }
+body.theme-light.has-custom-img .rail,
+body.theme-light.has-custom-img .view { background: rgba(255, 255, 255, 0.42); }
+body.theme-light.has-custom-img .view { background: rgba(255, 255, 255, 0.52); }
+/* 侧栏不是面板，本来就没有底色：照片直接顶到导航字上，
+   13px 的次亮色在亮处等于飘着。这层的 0.18 只是给它一个稳定的落脚面。 */
 .app { position: relative; z-index: 1; }
 
 body.platform-darwin .titlebar { padding-left: 10px; }

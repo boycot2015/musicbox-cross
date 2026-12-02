@@ -243,6 +243,7 @@ function save() {
         accent: state.accent,
         uiFont: state.uiFont,
         overlayFont: state.overlayFont,
+        uiFontSans141: state.uiFontSans141,
         lyricSize: state.lyricSize,
         quality: state.quality,
         spectrum: state.spectrum,
@@ -4712,13 +4713,20 @@ async function boot() {
   const platRes = mb.platformInfo ? await mb.platformInfo() : null
   const plat = platRes && platRes.ok ? platRes.data : null
   applyPlatform(plat)
-  // Linux 的可选字体要现场问系统（fc-list）。这一步很轻（几十毫秒），
-  // 放在这里 await，是为了让后面的 applySettingsUI 一次就选对——
-  // 否则下拉里先是六个内置项，等字体回来再重建，用户会看到选中项闪一下。
-  if (MBF.isLinux()) {
-    await MBF.load()
-    buildFontSelects()
-    mb.log(`系统字体 ${MBF.FONTS.length - MBF.BUILTIN.length} 个（fc-list）`)
+  // 2.1.140 把 Linux 的字体栈补全之后，一个历史遗留冒了出来：老配置里存着
+  // uiFont='kaiti'/'songti' 的，在 2.1.139 之前 Linux 上根本找不到这些族名，
+  // 一直静默回退成思源黑体；2.1.140 起它们真的生效了 —— 14px 的界面文字
+  // 立刻变成细楷/细宋，笔画细、字距散、压在壁纸上几乎糊成一片。
+  // 这不是用户选的「现在这个样子」，所以一次性退回系统默认；想再用楷体，
+  // 下拉里还在，只是不再由旧配置替用户决定。桌面歌词不动：那边字号 22px 起，
+  // 楷体好看，也不存在小字糊的问题。
+  if (IS_LINUX && !state.uiFontSans141) {
+    if (state.uiFont === 'kaiti' || state.uiFont === 'songti') {
+      state.uiFont = DEFAULT_FONT
+      applyFonts()
+    }
+    state.uiFontSans141 = true
+    save()
   }
   if (!SPECTRUM_SUPPORTED && state.spectrum) {
     state.spectrum = false
